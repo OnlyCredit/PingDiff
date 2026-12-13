@@ -1,0 +1,251 @@
+import csv, json, sqlite3, ipaddress, statistics
+from pathlib import Path
+from datetime import datetime
+from . import regions
+
+SEED = Path(__file__).resolve().parents[1] / "data" / "pik_seed_catalog.json"
+FIELDS = "address city country region provider source status favorite team".split()
+HOSTS = {
+    v + "-ping.vultr.com": regions.LOCATIONS[k][1] for k, v in regions.PING.items()
+}
+
+
+def now():
+    return datetime.now().isoformat(" ", timespec="seconds")
+
+
+def address(value):
+    v = value.strip()
+    if v in HOSTS:
+        return v
+    n = ipaddress.ip_network(v)
+    if n.prefixlen == 0:
+        raise ValueError("Default routes are excluded")
+    return str(n.network_address) if n.num_addresses == 1 else str(n)
+
+
+def export(path, headers, rows):
+    with open(path, "w", newline="", encoding="utf8") as f:
+        if str(path).lower().endswith(".json"):
+            json.dump(
+                [dict(zip(headers, r)) for r in rows], f, indent=2, ensure_ascii=False
+            )
+        else:
+            w = csv.writer(f)
+            w.writerow(headers)
+            for row in rows:
+                w.writerow(
+                    [
+                        "'" + x
+                        if isinstance(x, str)
+                        and x.lstrip().startswith(("=", "+", "-", "@"))
+                        else x
+                        for x in row
+                    ]
+                )
+
+
+class Store:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.path / "studio.db", timeout=10)
+        self.db.executescript("""
+        pragma journal_mode=WAL;
+        create table if not exists settings(k primary key,v);
+        create table if not exists catalog(id integer primary key,address,city,country,region,provider,source,status,favorite default 0,team default '',origin unique);
+        create index if not exists ips on catalog(address);
+        create table if not exists dmz(city,country,region,provider,players integer,stamp);
+        create table if not exists mp(city,address,stamp,avg,low,high,jitter,loss,detail,method);
+        create table if not exists events(stamp,address,port,protocol,result,program,location,role);
+        create table if not exists snapshots(stamp,config);
+        create view if not exists latency as select city,round(avg(avg),2) as mean,min(low),max(high),round(avg(jitter),2),round(avg(loss),1),count(*),max(case when avg is not null then stamp end),method from mp group by city,method order by avg(avg) is null,avg(avg),avg(loss);
+        """)
+        if not self.get("seed1"):
+            d = json.loads(SEED.read_text())
+            with self.db:
+                for src in d["sources"]:
+                    self.insert(
+                        (ip, "", "", "", "", src, "Community", f"{src}:{i}:{ip}")
+                        for i, ip in enumerate(d[src + "_cidrs"])
+                    )
+                for host, city in HOSTS.items():
+                    k = next(
+                        k
+                        for k, v in regions.PING.items()
+                        if host.startswith(v + "-ping.")
+                    )
+                    r, _, c = regions.LOCATIONS[k]
+                    self.insert(
+                        [
+                            (
+                                host,
+                                city,
+                                c,
+                                dict(regions.REGIONS).get(r, r),
+                                "Vultr",
+                                "Ping target",
+                                "Infrastructure",
+                                host,
+                            )
+                        ]
+                    )
+                p = self.path / "settings.json"
+                if p.exists():
+                    try:
+                        self.set(
+                            "game",
+                            json.loads(p.read_text(encoding="utf8")).get(
+                                "game_path", ""
+                            ),
+                        )
+                    except ValueError:
+                        pass
+                self.set("seed1", "yes")
+        snapshot = SEED.with_name("provider_snapshot.json")
+        if snapshot.exists() and self.get("bundled") != "2":
+            self.sync(regions.parse(json.loads(snapshot.read_text(encoding="utf8"))))
+            self.set("bundled", "2")
+        cached = regions.load(str(self.path))
+        if cached and self.get("cache") != cached.generated:
+            self.sync(cached)
+        self.index = None
+
+    def rows(self, sql, *args):
+        return self.db.execute(sql, args).fetchall()
+
+    def get(self, k, d=""):
+        r = self.rows("select v from settings where k=?", k)
+        return r[0][0] if r else d
+
+    def set(self, k, v):
+        self.db.execute("insert or replace into settings values(?,?)", (k, v))
+        self.db.commit()
+
+    def insert(self, rows):
+        self.db.executemany(
+            "insert or ignore into catalog(address,city,country,region,provider,source,status,origin) values(?,?,?,?,?,?,?,?)",
+            rows,
+        )
+
+    def sync(self, rl):
+        with self.db:
+            for src, ips in rl.scopes.items():
+                if src.startswith("codseed:"):
+                    continue
+                p = src.split(":")[0]
+                r, city, c = regions.LOCATIONS.get(
+                    regions.PROVIDERS.get(src), ("", "", "")
+                )
+                if p == "cod" and not city and "-" in src:
+                    c, city = src[4:].split("-", 1)
+                    city = city.replace("-", " ").title()
+                    c = c.upper()
+                status = "Community" if p == "cod" else "Infrastructure"
+                self.insert(
+                    (
+                        ip,
+                        city,
+                        c,
+                        dict(regions.REGIONS).get(r, r),
+                        p,
+                        src,
+                        status,
+                        "feed:" + src + ":" + ip,
+                    )
+                    for ip in ips
+                )
+            self.set("cache", rl.generated)
+        self.index = None
+
+    def add(self, items):
+        with self.db:
+            for d in items:
+                vals = [str(d.get(k, "") or "").strip() for k in FIELDS]
+                vals[0] = address(vals[0])
+                vals[5] = vals[5] or "Manual"
+                vals[6] = "Candidate"
+                vals[7] = int(vals[7] in ("1", "True"))
+                self.db.execute(
+                    "insert into catalog("
+                    + ",".join(FIELDS)
+                    + ") values(?,?,?,?,?,?,?,?,?)",
+                    vals,
+                )
+        self.index = None
+
+    def search(self, q="", source="", status="", team="", fav=False):
+        sql = "select id," + ",".join(FIELDS) + " from catalog where 1"
+        params = []
+        for k, v in [
+            ("source", source),
+            ("status", status),
+            ("team", team),
+            ("favorite", int(fav)),
+        ]:
+            if v:
+                sql += " and " + k + "=?"
+                params.append(v)
+        for term in q.split():
+            sql += " and instr(lower(address||' '||city||' '||country||' '||region||' '||provider||' '||source),lower(?))"
+            params.append(term)
+        return self.rows(sql + " order by favorite desc,id desc", *params)
+
+    def rank(self, filters=("", "", "")):
+        return self.rows(
+            """select city,country,region,provider,count(*),sum(players=0),sum(players<=?),round(100.0*sum(players<=?)/count(*),1),round(avg(players),2),max(stamp) from dmz where region like ? and country like ? and provider like ? group by city,country,region,provider order by 8 desc,9,5 desc""",
+            *[int(self.get("threshold", 3))] * 2,
+            *["%" + s + "%" for s in filters],
+        )
+
+    def measure(self, city, host, samples, error="", method="ICMP"):
+        ok = [x for x in samples if x is not None]
+        jitter = (
+            statistics.mean(abs(a - b) for a, b in zip(ok, ok[1:]))
+            if len(ok) > 1
+            else None
+        )
+        with self.db:
+            self.db.execute(
+                "insert into mp values(?,?,?,?,?,?,?,?,?,?)",
+                (
+                    city,
+                    host,
+                    now(),
+                    statistics.mean(ok) if ok else None,
+                    min(ok, default=None),
+                    max(ok, default=None),
+                    jitter,
+                    100 * (1 - len(ok) / len(samples)) if samples else None,
+                    error or ("Reply" if ok else "No reply"),
+                    method,
+                ),
+            )
+
+    def find(self, ip):
+        if self.index is None:
+            self.index = {}
+            for addr, city, src in self.rows(
+                "select address,city,source from catalog where status!='Observed'"
+            ):
+                if addr in HOSTS:
+                    continue
+                n = ipaddress.ip_network(addr, False)
+                self.index.setdefault(n, set()).add((city + " " + src).strip())
+        a = ipaddress.ip_address(ip)
+        for prefix in range(a.max_prefixlen, -1, -1):
+            m = self.index.get(ipaddress.ip_network((a, prefix), False))
+            if m:
+                return ", ".join(sorted(m))
+        return ""
+
+    def event(self, values):
+        from contextlib import closing
+
+        with closing(sqlite3.connect(self.path / "studio.db", timeout=10)) as db, db:
+            db.execute("insert into events values(?,?,?,?,?,?,?,?)", values)
+            ip = values[1]
+            db.execute(
+                "insert or ignore into catalog(address,city,country,region,provider,source,status,origin) values(?,'','','','','Windows log','Observed',?)",
+                (ip, "event:" + ip),
+            )
