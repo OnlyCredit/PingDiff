@@ -1,58 +1,105 @@
-# PingDiff
+![PingDiff — Call of Duty network tools for Windows](assets/pingdiff-banner.svg)
 
-**Choose which locations to block, compare connection times, and track your DMZ matches on Windows.**
+<div align="center">
 
-[Download PingDiff.exe](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) · [All releases](https://github.com/OnlyCredit/PingDiff/releases) · [Report an issue](https://github.com/OnlyCredit/PingDiff/issues)
+**121 mapped locations**　 ·　 **32 latency test targets**　 ·　 **Windows x64**
 
-PingDiff is a Windows desktop app for Call of Duty players. It gives you a searchable list of locations and lets you review game-specific Windows Firewall changes before applying them. You can browse the bundled catalog offline. The Windows download runs without a separate Python installation.
+[![Download PingDiff for Windows](https://img.shields.io/badge/Download_PingDiff.exe-Windows_x64-cb1637?style=for-the-badge&labelColor=211e26)](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe)
+[![Latest release](https://img.shields.io/github/v/release/OnlyCredit/PingDiff?style=for-the-badge&label=Release&labelColor=211e26&color=474351)](https://github.com/OnlyCredit/PingDiff/releases/latest)
 
-## First run
+[📦 All releases](https://github.com/OnlyCredit/PingDiff/releases)　 ·　 [🧩 Source code](https://github.com/OnlyCredit/PingDiff/archive/refs/heads/main.zip)　 ·　 [🐞 Report a bug](https://github.com/OnlyCredit/PingDiff/issues/new)
 
-1. Open **PingDiff.exe**. To change firewall rules or record connections, run it as administrator.
-2. In **Settings**, detect your game or browse to **cod.exe**.
-3. Open **Server Select** and click a location. **Will block** means the change is pending. Click the row again to undo it.
-4. Choose **Review & apply** between matches. Check the list before confirming.
+</div>
 
-**Block All** covers all listed locations, even during a search. **Unblock All** stages removal of matching location blocks. **Undo changes** cancels pending edits. If a firewall check times out, choose **Retry**. Unknown status means PingDiff could not verify the rules.
+PingDiff helps Call of Duty players choose which locations to block, compare connection times, and keep a history of their DMZ matches. Browse the catalog offline or run a fresh latency test before you play.
 
-> Blocking a connection during a match can disconnect you and cost DMZ equipment. Rules remain active after the app closes. To disable managed rules, open **Firewall → Emergency disable all** and review the change. Blocking locations cannot guarantee where matchmaking places you.
+## 🚀 Get started
 
-## What you can do
+1. [Download **PingDiff.exe**](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) and open it. No Python installation is required.
+2. To manage blocks or record connections, run as administrator and select **cod.exe** in **Settings**.
+3. In **Server Select**, click a location. **Will block** means the change is pending. Click again to undo it.
+4. Between matches, choose **Review & apply** and check the list before confirming.
 
-| Screen | How to use it |
-| --- | --- |
-| Server Select | Search 121 mapped locations by city, country code or region. Click anywhere on a row to change its block status. |
-| Multiplayer | Choose **Test All Cities** to compare 32 provider targets, fastest first. Lower times are better. Open **History & options** for individual tests and charts. |
-| DMZ | Choose a city, enter the number of other players you saw, and save the lobby. Rankings come from your own reports. Leave unknown counts unrecorded. |
-| Server Explorer | Browse addresses and networks, mark favorites, create groups, and import or export CSV and JSON. |
-| Connections | Review allowed and blocked connection events for the game and its folder. Search past events or export a selection. |
-| Firewall | Review, disable or restore PingDiff rules. New location blocks apply to outbound UDP for the selected game executable. |
+> [!WARNING]
+> Blocking a connection during a match can disconnect you and cost you DMZ equipment. Rules stay active after you close PingDiff. To disable them, open **Firewall → Emergency disable all** and review the change.
 
-A provider test measures connection time to a test host. Actual match latency can differ. Address ranges can cover shared services, and a recorded connection alone does not identify a match server. PingDiff cannot read live lobby populations.
+## 🎮 Pick a screen
 
-## Local data
+| I want to… | Open | What to do |
+| :--- | :--- | :--- |
+| 🌎 Choose locations | **Server Select** | Search by city, country code or region. Click anywhere on a row to change its block status. |
+| ⚡ Find the lowest ping | **Multiplayer** | Click **Test All Cities**. The fastest responses appear first. Lower milliseconds are better. |
+| 🌙 Find quieter lobbies | **DMZ** | Choose a city and save how many other players you saw. Compare quiet matches across cities. |
+| 🔎 Inspect a network | **Server Explorer** | Browse addresses, save favorites, create groups or exchange lists in CSV and JSON. |
+| 📡 Review connections | **Connections** | Search allowed and blocked events for the game and its folder. Export selected rows or the filtered history. |
+| 🛡️ Restore my rules | **Firewall** | Inspect, disable or restore PingDiff rules for outbound UDP traffic. |
 
-Settings, reports, tests, logs and recordings stay under `%LOCALAPPDATA%\PingDiff`. Close the app before backing up that folder. Keep your logs and exports private.
+> [!TIP]
+> **Block All** includes every listed location, even during a search. **Unblock All** stages removal of matching location blocks. **Undo changes** discards pending edits.
+
+## 💡 Good to know
+
+<details>
+<summary><strong>Can I force a specific match server?</strong></summary>
+
+No. PingDiff can block selected networks for the game, but matchmaking still decides where you play. A network range may cover shared services. A recorded connection alone does not identify a match server.
+
+</details>
+
+<details>
+<summary><strong>Why is my in-game ping different?</strong></summary>
+
+The city test measures TCP connection time to provider hosts. Your match may use a different endpoint or route. Open **Multiplayer → History & options** to compare past results or test one endpoint.
+
+</details>
+
+<details>
+<summary><strong>How does DMZ know which lobbies are quiet?</strong></summary>
+
+Rankings use your own reports. By default, zero to three other players counts as quiet. Leave unknown counts unrecorded. PingDiff cannot read live lobby populations.
+
+</details>
+
+<details>
+<summary><strong>What if the firewall status says Unknown?</strong></summary>
+
+PingDiff could not verify your rules. The check times out after eight seconds. Run as administrator, confirm your game path, and choose **Retry**. Existing rules may still be active.
+
+</details>
+
+<details>
+<summary><strong>Where are my reports and recordings stored?</strong></summary>
+
+Settings, reports, logs and recordings stay under `%LOCALAPPDATA%\PingDiff`. Close the app before backing up that folder. Keep logs and exports private.
 
 Recording temporarily enables Windows connection auditing system-wide. Stop recording to restore the previous settings. After an interrupted session, use **Settings → Restore audit flags**.
 
-## Run or build from source
+</details>
 
-Clone this repository or download the source ZIP from [Releases](https://github.com/OnlyCredit/PingDiff/releases). On Windows, use 64-bit Python with Tk. The release build used Python 3.14.3 and PyInstaller 6.22.3.
+## 🛠️ Build from source
+
+<details>
+<summary><strong>Windows setup, build and tests</strong></summary>
+
+Clone the repository or download the [source ZIP](https://github.com/OnlyCredit/PingDiff/archive/refs/heads/main.zip). Use 64-bit Python with Tk. The release build used Python 3.14.3 and PyInstaller 6.22.3.
 
 ```powershell
 python PingDiff.pyw
 ```
 
-To build a standalone EXE, run **Build PingDiff EXE.bat**. The script installs the build dependency, runs tests, and writes `dist\PingDiff.exe`.
+Run **Build PingDiff EXE.bat** to install the build dependency, run the tests and create `dist\PingDiff.exe`.
 
 ```powershell
 python -m unittest discover -s tests -v
 python PingDiff.pyw --smoke
 ```
 
-The smoke check uses temporary data. The optional live test in `tests/live_ui.py` connects to a provider test host. The Windows build is unsigned. Live privileged recording, firewall writes and in-game behavior still need verification.
+The smoke check uses temporary data. The optional live test in `tests/live_ui.py` connects to a provider test host.
 
-## License
+</details>
 
-See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_LICENSES/).
+The Windows build is unsigned. Live privileged recording, firewall writes and in-game behavior still need verification.
+
+---
+
+[📄 License](LICENSE) · [Third-party notices](THIRD_PARTY_LICENSES/) · [Release history](CHANGELOG.md)
