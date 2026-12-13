@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.1]
+
+- Read the Windows connection audit state through the native API and recognize the disabled value.
+- Distinguish permission errors from format errors. Leave already enabled auditing unchanged.
+
 ## [3.0.0]
 
 - Test provider latency directly in Server Select. The separate Multiplayer screen is retired.

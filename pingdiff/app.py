@@ -1332,8 +1332,8 @@ class App:
             try:
                 r.start()
             except Exception:
-                if not isinstance(sys.exc_info()[1], FileExistsError):
-                    recorder.restore_stale(s.path)
+                if r.owns_backup:
+                    r._restore_audit()
                 raise
             self.rec = r
             self.ind.config(text="     ●   Live", fg="#58dbb0")
@@ -1734,6 +1734,14 @@ def smoke(path):
 
 
 def main():
+    if "--check-audit-read" in sys.argv:
+        try:
+            recorder.read_flags()
+        except PermissionError:
+            sys.exit(5)
+        except Exception:
+            sys.exit(1)
+        return
     if "--check-saved-rules" in sys.argv:
         try:
             fw.saved_rules()

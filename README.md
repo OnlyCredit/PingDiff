@@ -57,6 +57,13 @@ While recording, PingDiff saves public remote addresses locally. **Connections �
 ## 💡 Good to know
 
 <details>
+<summary><strong>Start Live says it cannot read the audit policy. What should I do?</strong></summary>
+
+Close older copies of PingDiff, download 3.0.1 or later, and right-click **PingDiff.exe → Run as administrator**. Click **Start Live**. The updated reader recognizes disabled auditing. If Windows still reports error 5 or 1314, your account may lack the required policy permissions. On a managed PC, contact your administrator. Server browsing and Test Ping still work without recording.
+
+</details>
+
+<details>
 <summary><strong>Can I force a specific match server?</strong></summary>
 
 No. PingDiff can block selected networks for the game, but matchmaking still decides where you play. A network range may cover shared services. A recorded connection alone does not identify a match server.

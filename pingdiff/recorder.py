@@ -8,7 +8,7 @@ Differences from the original recorder:
 - All new events are read on each poll (no fixed batch size), so bursts are not lost.
 - Any program in the game folder counts, not only cod.exe.
 - The recording is saved to disk every few seconds, so a crash does not lose it.
-- The audit policy backup is kept on disk and restored at the next start after a crash.
+- The audit policy backup is kept on disk and available for recovery in Settings after a crash.
 """
 
 from __future__ import annotations
@@ -31,13 +31,85 @@ PROTO = {"6": "tcp", "17": "udp", "1": "icmp"}
 
 def _run(args: list[str], timeout: int = 60) -> subprocess.CompletedProcess:
     return subprocess.run(
-        args,
+        [
+            os.path.join(os.environ["SystemRoot"], "System32", args[0] + ".exe"),
+            *args[1:],
+        ],
         capture_output=True,
         text=True,
         timeout=timeout,
         creationflags=NO_WINDOW,
         errors="replace",
     )
+
+
+def normalize_flags(value):
+    # POLICY_AUDIT_EVENT_NONE is 4. Store only the success and failure bits.
+    if value not in (0, 1, 2, 3, 4):
+        raise ValueError("Unknown Windows audit flags")
+    return 0 if value == 4 else value
+
+
+def native_flags():
+    import ctypes as ct
+    from uuid import UUID
+
+    class Guid(ct.Structure):
+        _fields_ = [("data", ct.c_uint32 * 4)]
+
+    class Policy(ct.Structure):
+        _fields_ = [("subcategory", Guid), ("flags", ct.c_uint32), ("category", Guid)]
+
+    api = ct.WinDLL("advapi32.dll", use_last_error=True)
+    query = api.AuditQuerySystemPolicy
+    query.argtypes = [ct.POINTER(Guid), ct.c_uint32, ct.POINTER(ct.POINTER(Policy))]
+    query.restype = ct.c_ubyte
+    free = api.AuditFree
+    free.argtypes = [ct.c_void_p]
+    free.restype = None
+    guid = Guid.from_buffer_copy(UUID(SUBCATEGORY).bytes_le)
+    policy = ct.POINTER(Policy)()
+    if not query(ct.byref(guid), 1, ct.byref(policy)):
+        raise ct.WinError(ct.get_last_error())
+    try:
+        if bytes(policy.contents.subcategory) != bytes(guid):
+            raise ValueError("Unexpected policy subcategory")
+        return normalize_flags(policy.contents.flags)
+    finally:
+        free(policy)
+
+
+def report_flags(text):
+    wanted = SUBCATEGORY.strip("{}").casefold()
+    for row in csv.reader(text.replace(chr(0), "").splitlines()):
+        if any(cell.strip().strip("{}").casefold() == wanted for cell in row):
+            value = next((cell.strip() for cell in reversed(row) if cell.strip()), "")
+            if value in ("0", "1", "2", "3", "4"):
+                return normalize_flags(int(value))
+    raise ValueError("Unrecognized connection audit report")
+
+
+def read_flags():
+    try:
+        return native_flags()
+    except (AttributeError, OSError, ValueError) as exc:
+        code = getattr(exc, "winerror", None)
+        if code in (5, 1314):
+            raise PermissionError(
+                f"Windows denied access to connection auditing (error {code}). Start Live needs administrator rights and permission to read audit policy. No settings changed."
+            ) from exc
+    r = _run(["auditpol", "/get", f"/subcategory:{SUBCATEGORY}", "/r"])
+    if r.returncode:
+        raise RuntimeError(
+            f"Windows could not read connection auditing (auditpol error {r.returncode}). No settings changed. "
+            + r.stderr.strip()[:180]
+        )
+    try:
+        return report_flags(r.stdout)
+    except ValueError as exc:
+        raise RuntimeError(
+            "Windows returned an unfamiliar audit policy format. Live detection stayed off and no settings changed."
+        ) from exc
 
 
 def restore_stale(data_dir: str) -> bool:
@@ -125,24 +197,19 @@ class Recorder:
         self._thread: threading.Thread | None = None
         self._last = 0
         self.started = None
+        self.owns_backup = False
         self.path = ""
 
     # ---- audit policy ----
     def _enable_audit(self) -> None:
         os.makedirs(self.data_dir, exist_ok=True)
         backup = os.path.join(self.data_dir, "connection-audit.txt")
-        r = _run(["auditpol", "/get", f"/subcategory:{SUBCATEGORY}", "/r"])
-        rows = [
-            row
-            for row in csv.reader(r.stdout.splitlines())
-            if SUBCATEGORY.lower() in str(row).lower()
-        ]
-        if r.returncode or not rows or rows[0][-1] not in ("0", "1", "2", "3"):
-            raise RuntimeError(
-                "Cannot read connection audit policy. Run as administrator."
-            )
+        flags = read_flags()
+        if flags == 3:
+            return
         with open(backup, "x") as f:
-            f.write(rows[0][-1])
+            f.write(str(flags))
+        self.owns_backup = True
         r = _run(
             [
                 "auditpol",
@@ -154,12 +221,14 @@ class Recorder:
         )
         if r.returncode != 0:
             raise RuntimeError(
-                "auditpol set failed (run the app as administrator): "
-                + (r.stdout + r.stderr).strip()
+                f"Windows could not enable connection auditing (error {r.returncode}). "
+                + r.stderr.strip()[:180]
             )
 
     def _restore_audit(self) -> None:
-        restore_stale(self.data_dir)
+        if self.owns_backup:
+            restore_stale(self.data_dir)
+            self.owns_backup = False
 
     # ---- event log ----
     def _latest_record(self) -> int:
