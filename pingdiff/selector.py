@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import tkinter as tk
-from tkinter import ttk as t
+from tkinter import ttk as t, messagebox
 from . import regions, firewall as fw
 from .store import HOSTS
 
@@ -92,15 +92,29 @@ class Selector:
         for title, fn in [
             ("Block All", lambda: self.bulk(True)),
             ("Unblock All", lambda: self.bulk(False)),
-            ("Test Ping", lambda: self.a.go(2)),
-            ("Quiet Lobbies", lambda: self.a.go(1)),
+            ("Test Ping", self.a.test_cities),
+            ("Stop Live" if self.a.rec else "Start Live", self.a.toggle),
         ]:
             t.Button(f, text=title, command=fn).pack(side="left", padx=(0, 8), ipady=4)
-        t.Label(
-            p,
-            text="Click a row to change it. Block All and Unblock All include every location, even during a search.",
-            style="Muted.TLabel",
-        ).pack(fill="x", pady=(0, 8))
+        self.info = t.Frame(p)
+        self.info.pack(fill="x", pady=(0, 8))
+        self.best = t.Label(self.info, text="", style="Muted.TLabel")
+        self.best.pack(side="left")
+        self.fast = t.Button(self.info, text="Keep fastest 3", command=self.prefer)
+        if self.a.rec:
+            self.live = tk.Label(
+                p,
+                bg="#152922",
+                fg=GREEN,
+                font=("Segoe UI", 10, "bold"),
+                anchor="w",
+                padx=10,
+                pady=8,
+                cursor="hand2",
+            )
+            self.live.pack(fill="x", pady=(0, 8))
+            self.live.bind("<Button-1>", lambda _: self.a.go(4))
+            self.update_live()
         self.q = tk.StringVar()
         entry = t.Entry(f, textvariable=self.q, width=24)
         entry.pack(side="right", ipady=4)
@@ -137,17 +151,18 @@ class Selector:
         )
         self.tree = w = t.Treeview(
             p,
-            columns=("region", "country", "status"),
+            columns=("region", "country", "ping", "status"),
             style="Simple.Treeview",
             selectmode="none",
             cursor="hand2",
             height=5,
         )
         for key, title, width in [
-            ("#0", "Server location", 300),
-            ("region", "Region", 180),
-            ("country", "Country", 110),
-            ("status", "Block status", 190),
+            ("#0", "Server location", 270),
+            ("region", "Region", 140),
+            ("country", "Country", 90),
+            ("ping", "Ping", 100),
+            ("status", "Block status", 160),
         ]:
             w.heading(key, text=title, anchor="w")
             w.column(key, width=width, minwidth=70)
@@ -168,6 +183,34 @@ class Selector:
         w.bind("<space>", self.keyboard)
         w.bind("<Return>", self.keyboard)
         self.q.trace_add("write", lambda *_: self.refresh(True))
+
+    def update_live(self):
+        self.live.config(text="Latest game event    •    " + self.a.live_text())
+
+    def ranked(self):
+        return sorted(
+            (self.a.times[name], name, k)
+            for k, (name, cc) in self.city.items()
+            if self.a.times.get(name) is not None
+        )
+
+    def prefer(self):
+        rows = self.ranked()
+        if len(rows) <= 3:
+            return
+        names = ", ".join(name for _, name, _ in rows[:3])
+        if not messagebox.askokcancel(
+            "Keep fastest 3",
+            f"Keep {names} open and stage blocks for {len(rows) - 3} slower tested locations?\n\nThis replaces pending choices for tested cities. Other locations stay unchanged. Review before applying. Matchmaking may choose another city.",
+        ):
+            return
+        for i, (_, name, k) in enumerate(rows):
+            want = i >= 3
+            self.edits.pop(k, None)
+            if not self.known or self.current[k] != ("on" if want else "off"):
+                self.edits[k] = want
+        self.q.set("")
+        self.refresh(True)
 
     def click(self, e):
         k = self.tree.identify_row(e.y)
@@ -213,35 +256,60 @@ class Selector:
         w.delete(*w.get_children())
         query = self.q.get().strip().casefold()
         count = 0
-        for reg, keys in self.groups.items():
-            region = self.regions[reg]
-            for k in keys:
-                name, cc = self.city[k]
-                if query not in f"{name} {cc} {region}".casefold():
-                    continue
-                state = self.current[k]
-                tag = "stripe" if count % 2 else "plain"
-                status = "No exact block" if self.known else "Unknown"
-                if k in self.edits:
-                    state, tag, status = (
-                        ("on", "block", "Will block")
-                        if self.edits[k]
-                        else ("off", "clear", "Will unblock")
-                    )
-                elif state == "on":
-                    tag, status = "blocked", "Blocked"
-                elif state == "part":
-                    tag, status = "partial", "Partly blocked"
-                w.insert(
-                    "",
-                    "end",
-                    iid=k,
-                    text="   " + name,
-                    image=self.a.theme.boxes[state],
-                    values=(region, cc, status),
-                    tags=(tag,),
+        ranked = self.ranked()
+        if len(ranked) > 3:
+            self.fast.pack(side="right")
+        else:
+            self.fast.pack_forget()
+        self.best.config(
+            text=(
+                f"Fastest provider   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms      •      {len(ranked)} cities replied"
+                if ranked
+                else "No provider replies. Try Test Ping again."
+                if self.a.times
+                else "Click a location to block it. Test Ping sorts responding cities fastest first."
+            )
+        )
+        order = [
+            (k, self.regions[reg]) for reg, keys in self.groups.items() for k in keys
+        ]
+        priority = {k: i for i, (_, _, k) in enumerate(ranked)}
+        order.sort(key=lambda x: priority.get(x[0], len(priority)))
+        for k, region in order:
+            name, cc = self.city[k]
+            if query not in f"{name} {cc} {region}".casefold():
+                continue
+            state = self.current[k]
+            tag = "stripe" if count % 2 else "plain"
+            status = "No exact block" if self.known else "Unknown"
+            if k in self.edits:
+                state, tag, status = (
+                    ("on", "block", "Will block")
+                    if self.edits[k]
+                    else ("off", "clear", "Will unblock")
                 )
-                count += 1
+            elif state == "on":
+                tag, status = "blocked", "Blocked"
+            elif state == "part":
+                tag, status = "partial", "Partly blocked"
+            timing = self.a.times.get(name)
+            ping = (
+                f"{timing:.1f} ms"
+                if timing is not None
+                else "No reply"
+                if name in self.a.times
+                else "—"
+            )
+            w.insert(
+                "",
+                "end",
+                iid=k,
+                text="   " + name,
+                image=self.a.theme.boxes[state],
+                values=(region, cc, ping, status),
+                tags=(tag,),
+            )
+            count += 1
         if not count:
             w.insert("", "end", iid="empty", text="   No matches. Clear search.")
         if w.exists(focus) and focus:

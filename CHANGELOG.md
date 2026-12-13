@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.0]
+
+- Test provider latency directly in Server Select. The separate Multiplayer screen is retired.
+- Stage slower tested locations for blocking with Keep fastest 3.
+- Start Live shows the latest game event. Frequent addresses summarizes local event history.
+- Find advanced tests and prior measurements in Settings.
+
 ## [2.5.1]
 
 - Read saved local PingDiff rules in one pass to reduce firewall timeouts.

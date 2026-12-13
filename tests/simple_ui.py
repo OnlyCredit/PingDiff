@@ -45,13 +45,13 @@ with tempfile.TemporaryDirectory() as d:
     players.insert(0, "2")
     button("Save lobby")
     assert a.quiet_grid.data[0][4] == "100%"
-    a.go(2)
+    a.go(7)
     with patch.object(
         fw,
         "tcp",
         side_effect=lambda h, n: [2, 3, 4] if HOSTS[h] == "Chicago" else [5, 6, 7],
     ):
-        button("Test All Cities")
+        button("Test Ping")
 
         def poll():
             if a.busy:
@@ -62,10 +62,30 @@ with tempfile.TemporaryDirectory() as d:
         root.after(50, poll)
         root.after(5000, root.quit)
         root.mainloop()
-    assert a.ping_grid.data[0][:2] == ("Chicago", "3.0 ms")
+    assert a.buttons[2] is None
+    assert a.picker.tree.get_children()[0] == "us-chicago"
+    assert a.picker.tree.set("us-chicago", "ping") == "3.0 ms"
     assert len(a.s.rows("select * from mp")) == 32
-    button("Show in server list")
-    assert a.picker.tree.get_children() == ("us-chicago",)
+    a.picker.reset()
+    with patch.object(msg, "askokcancel", return_value=False):
+        button("Keep fastest 3")
+    assert not a.location_edits
+    with patch.object(msg, "askokcancel", return_value=True):
+        button("Keep fastest 3")
+    assert sum(a.location_edits.values()) == 29
+    assert not a.location_edits.get("us-chicago")
+    assert "us-virginia" not in a.location_edits
+    from types import SimpleNamespace
+
+    a.rec = SimpleNamespace(running=True, error="")
+    a.go(7)
+    assert "Listening" in a.live_text()
+    a.s.event(
+        (now(), "192.0.2.8", "443", "tcp", "Allowed", "cod.exe", "Test City", "Unknown")
+    )
+    a.picker.update_live()
+    assert "Test City" in a.picker.live.cget("text")
+    a.rec = None
     if errors:
         raise errors[0]
     a.close()

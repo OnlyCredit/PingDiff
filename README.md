@@ -13,15 +13,18 @@
 
 PingDiff helps Call of Duty players choose which locations to block, compare connection times, and keep a history of their DMZ matches. Browse the catalog offline or run a fresh latency test before you play.
 
-![Server Select with Ohio, Atlanta and Miami marked for review](assets/server-select.png)
+![Server Select showing real provider response times, fastest first](assets/server-select.png)
 
-| ⚡ Multiplayer | 🔎 Server Explorer |
+| 🌙 DMZ • Quiet lobbies | 🔎 Server Explorer |
 | :--- | :--- |
-| [![Multiplayer results sorted by response time](assets/multiplayer.png)](assets/multiplayer.png) | [![Chicago network entries in Server Explorer](assets/server-explorer.png)](assets/server-explorer.png) |
-| Compare provider response times. Your results will vary. | Select a location to see its networks and providers. |
+| [![DMZ reports on a new profile](assets/quiet.png)](assets/quiet.png) | [![Chicago networks and providers](assets/server-explorer.png)](assets/server-explorer.png) |
+| Save the player counts you actually saw. | Pick a city to see its addresses and providers. |
 
-> [!TIP]
-> **Seeing a firewall timeout?** [Download version 2.5.1](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) for faster startup with large rule lists. Close the previous version before opening the new EXE.
+## ⚡ Three buttons to know
+
+- **Test Ping** compares 32 provider targets and sorts responding locations fastest first. The screenshot shows one test run. Your results will vary.
+- **Keep fastest 3** appears when at least four targets reply. It stages blocks for slower responding cities and clears matching blocks for the three fastest. Untested locations and failed probes keep their previous choices. Check the list and select **Review & apply** between matches.
+- **Start Live** shows the latest allowed or blocked event for \`cod.exe\` on Server Select. Click the event to see connection history. **Stop Live** ends recording.
 
 ## 🚀 Get started
 
@@ -38,7 +41,7 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 | I want to… | Open | What to do |
 | :--- | :--- | :--- |
 | 🌎 Choose locations | **Server Select** | Search by city, country code or region. Click anywhere on a row to change its block status. |
-| ⚡ Find the lowest ping | **Multiplayer** | Click **Test All Cities**. The fastest responses appear first. Lower milliseconds are better. |
+| ⚡ Find the lowest ping | **Server Select** | Click **Test Ping**. The fastest responses appear first. Lower milliseconds are better. |
 | 🌙 Find quieter lobbies | **DMZ** | Choose a city and save how many other players you saw. Compare quiet matches across cities. |
 | 🔎 Inspect a network | **Server Explorer** | Browse addresses, save favorites, create groups or exchange lists in CSV and JSON. |
 | 📡 Review connections | **Connections** | Search allowed and blocked events for the game and its folder. Export selected rows or the filtered history. |
@@ -46,6 +49,10 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 
 > [!TIP]
 > **Block All** includes every listed location, even during a search. **Unblock All** stages removal of matching location blocks. **Undo changes** discards pending edits.
+
+## 📡 What does Live remember?
+
+While recording, PingDiff saves public remote addresses locally. **Connections → Frequent addresses** counts allowed and blocked events for each game address and shows when it first and last appeared. The banner shows the latest event from this session, not a guaranteed active match connection. A catalog match is a location hint. Repeated events are not separate matches and never trigger automatic blocking.
 
 ## 💡 Good to know
 
@@ -59,7 +66,7 @@ No. PingDiff can block selected networks for the game, but matchmaking still dec
 <details>
 <summary><strong>Why is my in-game ping different?</strong></summary>
 
-The city test measures TCP connection time to provider hosts. Your match may use a different endpoint or route. Open **Multiplayer → History & options** to compare past results or test one endpoint.
+The city test measures TCP connection time to provider hosts. Your match may use a different endpoint or route. Open **Settings → Ping history & individual tests** to compare past results or test one endpoint.
 
 </details>
 
@@ -73,7 +80,7 @@ Rankings use your own reports. By default, zero to three other players counts as
 <details>
 <summary><strong>What if the firewall status says Unknown?</strong></summary>
 
-PingDiff could not verify your rules. PingDiff 2.5.1 reads saved local rules first. If that fails, it tries Windows NetSecurity. The app stops waiting after 16 seconds. Run as administrator, confirm your game path, and choose **Retry**. Existing rules may still be active.
+PingDiff could not verify your rules. PingDiff reads saved local rules first. If that fails, it tries Windows NetSecurity. The app stops waiting after 16 seconds. Run as administrator, confirm your game path, and choose **Retry**. Existing rules may still be active.
 
 </details>
 

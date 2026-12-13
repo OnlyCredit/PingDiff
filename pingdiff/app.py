@@ -19,7 +19,7 @@ WHITE = "#fafafa"
 PAGES = [
     "Overview",
     "DMZ • Quiet lobbies",
-    "Multiplayer • Ping",
+    "Ping history",
     "Server Explorer",
     "Connections",
     "Firewall",
@@ -191,6 +191,8 @@ class App:
         self.root = root
         self.s = s = Store(path)
         self.query = ""
+        self.times = {}
+        self.live_start = 0
         self.rec = None
         self.busy = False
         self.checking = False
@@ -215,7 +217,7 @@ class App:
         nav.pack_propagate(False)
         label(nav, "  //  PINGDIFF", 18, RED, True, "#101013", pady=24)
         self.buttons = [None] * len(PAGES)
-        for i in (7, 0, 1, 2, 3, 4, 5, 6):
+        for i in (7, 0, 1, 3, 4, 5, 6):
             name = PAGES[i]
             if i in (7, 4):
                 label(
@@ -289,6 +291,8 @@ class App:
     def go(self, i, advanced=False):
         self.active = i
         for j, b in enumerate(self.buttons):
+            if b is None:
+                continue
             b.config(bg="#461820" if i == j else "#101013", fg=WHITE if i == j else DIM)
         for w in self.page.winfo_children():
             w.destroy()
@@ -318,7 +322,7 @@ class App:
         [
             self.home,
             self.dmz if advanced else self.quiet_page,
-            self.multi if advanced or hasattr(self, "next_target") else self.ping_page,
+            self.multi,
             self.explorer,
             self.connections,
             self.wall,
@@ -347,7 +351,7 @@ class App:
                     else "Log observed players",
                 ),
                 (
-                    "MP   /   LOWEST MEAN",
+                    "LOWEST MEAN",
                     m[0][0] if m else "No replies",
                     f"{m[0][1]} ms • {m[0][-1]}" if m else "Run a latency test",
                 ),
@@ -514,80 +518,50 @@ class App:
         q.trace_add("write", draw)
         draw()
 
-    def ping_page(self):
+    def test_cities(self):
         from concurrent.futures import ThreadPoolExecutor
 
-        s = self.s
-        label(self.page, "Which city responds fastest?", 14, WHITE, True)
-        label(
-            self.page,
-            "Test all cities, then look for the lowest time. These tests measure provider connections, not live matches.",
+        def probe(pair):
+            host, city = pair
+            try:
+                return city, host, [x if x >= 0 else None for x in fw.tcp(host, 3)], ""
+            except OSError:
+                return city, host, [], "Network error"
+
+        def work():
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                return list(pool.map(probe, HOSTS.items()))
+
+        def done(results):
+            self.times = {}
+            for city, host, samples, error in results:
+                self.s.measure(city, host, samples, error, method="TCP 443")
+                ok = [x for x in samples if x is not None]
+                self.times[city] = sum(ok) / len(ok) if ok else None
+            if self.active == 7:
+                self.picker.refresh(True)
+            self.status.config(
+                text="Provider tests complete. Lower is faster. Actual match latency can differ."
+            )
+
+        self.job(work, done, "Testing 32 cities… You can keep browsing.")
+
+    def live_text(self):
+        if not self.rec:
+            return "Live detection is off"
+        if not self.rec.running or self.rec.error:
+            return "Live detection paused • check Connections"
+        row = self.s.latest_game(self.live_start)
+        if not row:
+            return "Listening for cod.exe…"
+        stamp, ip, port, proto, result, location, role, count = row
+        endpoint = f"[{ip}]" if ":" in ip else ip
+        hint = (
+            "Possible sign-in"
+            if role.startswith("Possible auth")
+            else location or "Unmapped"
         )
-        f = bar(self.page)
-        btn(f, "Test All Cities", lambda: run(list(HOSTS)), True)
-        btn(f, "Test selected", lambda: run([selected()]))
-        btn(f, "Show in server list", lambda: self.open_location(HOSTS[selected()]))
-        btn(f, "History & options", lambda: self.go(2, True))
-        note = label(self.page, "", 11, WHITE, True)
-        g = self.ping_grid = Grid(self.page, "City|Response time|Last test|Result")
-
-        def selected():
-            return next(
-                host for host, name in HOSTS.items() if name == g.selected()[0][0]
-            )
-
-        def draw():
-            latest = {
-                host: (ms, stamp, detail)
-                for host, ms, stamp, detail in s.rows(
-                    "select address,avg,stamp,detail from mp where method='TCP 443' order by rowid"
-                )
-            }
-            rows = []
-            for host, name in HOSTS.items():
-                ms, stamp, detail = latest.get(host, (None, None, "Not tested"))
-                rows.append(
-                    (name, ms, stamp, "Responded" if ms is not None else detail)
-                )
-            rows.sort(key=lambda r: (r[1] is None, r[1] or 0, r[0]))
-            city, ms, *_ = rows[0]
-            note.config(
-                text=f"Fastest latest result    •    {city}    /    {ms:.1f} ms"
-                if ms is not None
-                else "Click Test All Cities to compare the 32 provider locations."
-            )
-            g.fill(
-                [
-                    (name, f"{v:.1f} ms" if v is not None else None, stamp, detail)
-                    for name, v, stamp, detail in rows
-                ]
-            )
-            g.w.selection_set("0")
-
-        def run(hosts):
-            def probe(host):
-                try:
-                    return host, [x if x >= 0 else None for x in fw.tcp(host, 3)], ""
-                except OSError:
-                    return host, [], "Network error"
-
-            def work():
-                with ThreadPoolExecutor(max_workers=4) as pool:
-                    return list(pool.map(probe, hosts))
-
-            def done(results):
-                for host, samples, error in results:
-                    s.measure(HOSTS[host], host, samples, error, method="TCP 443")
-                if self.active == 2 and g.w.winfo_exists():
-                    draw()
-                self.status.config(
-                    text=f"Finished testing {len(results)} locations. Lower times are better."
-                )
-
-            self.job(work, done, f"Testing {len(hosts)} provider locations …")
-            note.config(text="Testing… Results will appear fastest first.")
-
-        draw()
+        return f"{stamp[-8:]}  {result}  {proto.upper()}  {endpoint}:{port}   •   {hint[:38]}   •   {count} event{'s' if count != 1 else ''}"
 
     def dmz(self):
         btn(bar(self.page), "‹ Back to quiet lobbies", lambda: self.go(1))
@@ -714,7 +688,7 @@ class App:
         )
 
     def multi(self):
-        btn(bar(self.page), "‹ Back to city tests", lambda: self.go(2))
+        btn(bar(self.page), "‹ Server Select", lambda: self.go(7))
         s = self.s
         label(
             self.page,
@@ -1282,13 +1256,30 @@ class App:
             self.filters = ["", "", "Candidate", "", False]
             self.go(3)
 
+    def frequencies(self):
+        w = tk.Toplevel(self.root)
+        self.theme.window(w)
+        w.title("PingDiff • Previously observed addresses")
+        w.geometry("940x500")
+        label(
+            w,
+            "   Game events, not match counts. Addresses can belong to sign-in, chat or other services.",
+        )
+        Grid(
+            w,
+            "Remote IP|Allowed|Blocked|First seen|Last seen|Catalog match",
+            self.s.frequencies(),
+            height=10,
+        )
+
     def connections(self):
         label(
             self.page,
-            "Windows Security log    /    Public remote addresses for cod.exe and programs in its game folder. Service roles are uncertain.",
+            "Windows events for cod.exe and its folder. A connection may be a game, sign-in or other service.",
         )
         f = bar(self.page)
         btn(f, "Stop recording" if self.rec else "Start recording", self.toggle, True)
+        btn(f, "Frequent addresses", self.frequencies)
         btn(f, "Export", lambda: self.loggrid.save())
         btn(f, "Open files", lambda: os.startfile(self.s.path))
         v = field(bar(self.page), "Search events", getattr(self, "query", ""), width=48)
@@ -1310,7 +1301,7 @@ class App:
         )
 
     def toggle(self):
-        if self.busy:
+        if self.busy and not self.rec:
             raise ValueError("Wait for the current operation to finish.")
         if self.rec:
             self.rec.stop()
@@ -1318,12 +1309,17 @@ class App:
             self.ind.config(text="     ●   Idle", fg=DIM)
         else:
             if not self.is_admin:
-                raise ValueError("Run PingDiff as administrator to record.")
+                raise ValueError(
+                    "Close PingDiff, right-click PingDiff.exe and choose Run as administrator to start live detection."
+                )
             if not msg.askokcancel(
                 "Record connections",
                 "Temporarily enable success and failure auditing for Windows Filtering Platform connections system-wide? The Security log may grow. Stop to restore the previous flags.",
             ):
                 return
+            self.live_start = self.s.rows("select coalesce(max(rowid),0) from events")[
+                0
+            ][0]
             s = copy.copy(self.s)
             s.find("127.0.0.1")
             r = recorder.Recorder(
@@ -1340,8 +1336,8 @@ class App:
                     recorder.restore_stale(s.path)
                 raise
             self.rec = r
-            self.ind.config(text="     ●   Recording", fg=RED)
-        self.go(4)
+            self.ind.config(text="     ●   Live", fg="#58dbb0")
+        self.go(7 if self.active == 7 else 4)
 
     def tick(self):
         if self.rec:
@@ -1349,6 +1345,8 @@ class App:
                 self.ind.config(text="     ●   Recorder stopped", fg=RED)
             if self.rec.error:
                 self.status.config(text=self.rec.error)
+            if self.active == 7:
+                self.picker.update_live()
             if self.active == 4 and not self.loggrid.w.selection():
                 self.logs()
             if self.active == 0:
@@ -1574,6 +1572,7 @@ class App:
             details()
 
     def settings(self):
+        btn(bar(self.page), "Ping history & individual tests", lambda: self.go(2))
         s = self.s
         label(self.page, "Game executable", 12, WHITE, True)
         label(
