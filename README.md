@@ -13,6 +13,13 @@
 
 PingDiff helps Call of Duty players choose which locations to block, compare connection times, and keep a history of their DMZ matches. Browse the catalog offline or run a fresh latency test before you play.
 
+![Server Select with Ohio, Atlanta and Miami marked for review](assets/server-select.png)
+
+| ⚡ Multiplayer | 🔎 Server Explorer |
+| :--- | :--- |
+| [![Multiplayer results sorted by response time](assets/multiplayer.png)](assets/multiplayer.png) | [![Chicago network entries in Server Explorer](assets/server-explorer.png)](assets/server-explorer.png) |
+| Compare provider response times. Your results will vary. | Select a location to see its networks and providers. |
+
 ## 🚀 Get started
 
 1. [Download **PingDiff.exe**](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) and open it. No Python installation is required.
