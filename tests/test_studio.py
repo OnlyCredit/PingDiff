@@ -30,7 +30,7 @@ class Studio(unittest.TestCase):
         with s.db:
             for n in (0, 3, 7):
                 s.db.execute(
-                    "insert into dmz values(?,?,?,?,?,?)",
+                    "insert into dmz values(?,?,?,?,?,?,'Hajin')",
                     ("Example", "XX", "R", "P", n, now()),
                 )
         d = s.rank()

@@ -45,6 +45,11 @@ with tempfile.TemporaryDirectory() as d:
     players.insert(0, "2")
     button("Save lobby")
     assert a.quiet_grid.data[0][4] == "100%"
+    button("X01")
+    assert not a.s.rank()
+    assert all(x[2] == 0 for x in a.quiet_grid.data)
+    button("Hajin")
+    assert a.quiet_grid.data[0][4] == "100%"
     a.go(7)
     with patch.object(
         fw,

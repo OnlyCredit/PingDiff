@@ -62,6 +62,12 @@ class Store:
         create table if not exists snapshots(stamp,config);
         create view if not exists latency as select city,round(avg(avg),2) as mean,min(low),max(high),round(avg(jitter),2),round(avg(loss),1),count(*),max(case when avg is not null then stamp end),method from mp group by city,method order by avg(avg) is null,avg(avg),avg(loss);
         """)
+        with self.db:
+            if "map_name" not in [r[1] for r in self.rows("pragma table_info(dmz)")]:
+                self.db.execute(
+                    "alter table dmz add column map_name text not null default 'Unassigned'"
+                )
+            self.db.execute("create index if not exists by_map on dmz(map_name,city)")
         if not self.get("seed1"):
             d = json.loads(SEED.read_text())
             with self.db:
@@ -192,10 +198,14 @@ class Store:
             params.append(term)
         return self.rows(sql + " order by favorite desc,id desc", *params)
 
+    def map_name(self):
+        return self.get("dmzmap", "Hajin")
+
     def rank(self, filters=("", "", "")):
         return self.rows(
-            """select city,country,region,provider,count(*),sum(players=0),sum(players<=?),round(100.0*sum(players<=?)/count(*),1),round(avg(players),2),max(stamp) from dmz where region like ? and country like ? and provider like ? group by city,country,region,provider order by 8 desc,9,5 desc""",
+            """select city,country,region,provider,count(*),sum(players=0),sum(players<=?),round(100.0*sum(players<=?)/count(*),1),round(avg(players),2),max(stamp) from dmz where map_name=? and region like ? and country like ? and provider like ? group by city,country,region,provider order by 8 desc,9,5 desc""",
             *[int(self.get("threshold", 3))] * 2,
+            self.map_name(),
             *["%" + s + "%" for s in filters],
         )
 

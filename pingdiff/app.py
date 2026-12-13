@@ -344,7 +344,7 @@ class App:
         for i, (name, value, sub) in enumerate(
             [
                 (
-                    "DMZ   /   QUIETEST",
+                    "DMZ   /   " + s.map_name().upper(),
                     d[0][0] if d else "No reports",
                     f"{d[0][7]}% quiet • {d[0][4]} reports"
                     if d
@@ -423,10 +423,67 @@ class App:
         self.go(7)
         self.picker.q.set(city)
 
+    def maps(self, advanced=False):
+        f = bar(self.page)
+
+        def choose(name):
+            if name != self.s.map_name():
+                self.s.set("dmzmap", name)
+                self.go(1, advanced)
+
+        for name in ("Hajin", "X01"):
+            btn(f, name, lambda name=name: choose(name), name == self.s.map_name())
+        if self.s.rows("select 1 from dmz where map_name='Unassigned' limit 1"):
+            btn(f, "Older reports", self.older_reports)
+        label(
+            f,
+            "   "
+            + self.s.map_name()
+            + "    •    Reports and rankings for this map only",
+        )
+
+    def older_reports(self):
+        w = tk.Toplevel(self.root)
+        self.theme.window(w)
+        w.title("Older DMZ reports • Unassigned")
+        w.geometry("860x510")
+        w.grab_set()
+        label(
+            w,
+            "  Select reports only if you remember the map. Unassigned reports stay out of both rankings.",
+        )
+        f = bar(w)
+
+        def assign(name):
+            ids = [row[0] for row in g.selected()]
+            if not msg.askyesno(
+                "Assign map", f"Assign {len(ids)} selected reports to {name}?", parent=w
+            ):
+                return
+            with self.s.db:
+                self.s.db.executemany(
+                    "update dmz set map_name=? where rowid=? and map_name='Unassigned'",
+                    [(name, i) for i in ids],
+                )
+            w.destroy()
+            self.s.set("dmzmap", name)
+            self.go(1)
+
+        for name in ("Hajin", "X01"):
+            btn(f, "Assign to " + name, lambda name=name: assign(name))
+        g = Grid(
+            w,
+            "ID|Observed|City|Country|Region|Provider|Players",
+            self.s.rows(
+                "select rowid,stamp,city,country,region,provider,players from dmz where map_name='Unassigned' order by rowid desc"
+            ),
+        )
+        g.w.configure(displaycolumns=("1", "2", "3", "4", "5", "6"))
+
     def quiet_page(self):
         s = self.s
         limit = int(s.get("threshold", 3))
-        label(self.page, "Which locations had the fewest players?", 14, WHITE, True)
+        self.maps()
         label(
             self.page,
             f"Pick a city and enter the other players you saw. A quiet lobby has {limit} or fewer. Live player counts are unavailable.",
@@ -460,8 +517,9 @@ class App:
             stats = {
                 city: (n, k, avg)
                 for city, n, k, avg in s.rows(
-                    "select city,count(*),sum(players<=?),round(avg(players),1) from dmz group by city",
+                    "select city,count(*),sum(players<=?),round(avg(players),1) from dmz where map_name=? group by city",
                     limit,
+                    s.map_name(),
                 )
             }
             rows = []
@@ -505,15 +563,17 @@ class App:
             cc, reg = places[name]
             with s.db:
                 s.db.execute(
-                    "insert into dmz values(?,?,?,?,?,?)",
-                    (name, cc, reg, "", int(value), now()),
+                    "insert into dmz(city,country,region,provider,players,stamp,map_name) values(?,?,?,?,?,?,?)",
+                    (name, cc, reg, "", int(value), now(), s.map_name()),
                 )
             players.set("")
             draw()
             idx = str(next(i for i, r in enumerate(g.data) if r[0] == name))
             g.w.selection_set(idx)
             g.w.see(idx)
-            self.status.config(text=f"Saved    •    {name}    /    {value} players")
+            self.status.config(
+                text=f"Saved    •    {s.map_name()}    /    {name}    /    {value} players"
+            )
 
         q.trace_add("write", draw)
         draw()
@@ -566,16 +626,13 @@ class App:
     def dmz(self):
         btn(bar(self.page), "‹ Back to quiet lobbies", lambda: self.go(1))
         s = self.s
-        label(
-            self.page,
-            "Dead Lobby Finder    /    Ranked by quiet share, then mean population. Small samples can mislead.",
-        )
+        self.maps(True)
         places = {
             city: (c, dict(regions.REGIONS).get(r, r))
             for r, city, c in regions.LOCATIONS.values()
         }
         f = bar(self.page)
-        city = field(f, "City", s.get("dmzcity"), sorted(places), 20)
+        city = field(f, "City", s.get("dmzcity." + s.map_name()), sorted(places), 20)
         country = field(f, "Country", width=9)
         region = field(f, "Region", width=15)
         provider = field(f, "Provider", width=13)
@@ -595,18 +652,19 @@ class App:
                 raise ValueError("Enter a city and a nonnegative player count.")
             with s.db:
                 s.db.execute(
-                    "insert into dmz values(?,?,?,?,?,?)",
+                    "insert into dmz(city,country,region,provider,players,stamp,map_name) values(?,?,?,?,?,?,?)",
                     (
                         *[v.get().strip() for v in (city, country, region, provider)],
                         n,
                         now(),
+                        s.map_name(),
                     ),
                 )
             players.set("")
             refresh()
 
         def prefer():
-            s.set("dmzcity", city.get().strip())
+            s.set("dmzcity." + s.map_name(), city.get().strip())
             self.go(1)
 
         f = bar(self.page)
@@ -619,7 +677,7 @@ class App:
             "    Quiet ≤ "
             + str(s.get("threshold", 3))
             + " players    /    Preferred   "
-            + (s.get("dmzcity") or "—"),
+            + (s.get("dmzcity." + s.map_name()) or "—"),
         )
         f = bar(self.page)
         filters = [
@@ -640,7 +698,8 @@ class App:
             rank.fill(s.rank(values))
             history.fill(
                 s.rows(
-                    "select stamp,city,country,region,provider,players from dmz where region like ? and country like ? and provider like ? order by rowid desc",
+                    "select stamp,city,country,region,provider,players from dmz where map_name=? and region like ? and country like ? and provider like ? order by rowid desc",
+                    s.map_name(),
                     *["%" + v + "%" for v in values],
                 )
             )

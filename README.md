@@ -18,7 +18,7 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 | 🌙 DMZ • Quiet lobbies | 🔎 Server Explorer |
 | :--- | :--- |
 | [![DMZ reports on a new profile](assets/quiet.png)](assets/quiet.png) | [![Chicago networks and providers](assets/server-explorer.png)](assets/server-explorer.png) |
-| Save the player counts you actually saw. | Pick a city to see its addresses and providers. |
+| Compare quiet lobbies separately for Hajin and X01. | Pick a city to see its addresses and providers. |
 
 ## ⚡ Three buttons to know
 
@@ -42,7 +42,7 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 | :--- | :--- | :--- |
 | 🌎 Choose locations | **Server Select** | Search by city, country code or region. Click anywhere on a row to change its block status. |
 | ⚡ Find the lowest ping | **Server Select** | Click **Test Ping**. The fastest responses appear first. Lower milliseconds are better. |
-| 🌙 Find quieter lobbies | **DMZ** | Choose a city and save how many other players you saw. Compare quiet matches across cities. |
+| 🌙 Find quieter lobbies | **DMZ** | Select **Hajin** or **X01**, choose a city and save how many other players you saw. Compare quiet matches across cities. |
 | 🔎 Inspect a network | **Server Explorer** | Browse addresses, save favorites, create groups or exchange lists in CSV and JSON. |
 | 📡 Review connections | **Connections** | Search allowed and blocked events for the game and its folder. Export selected rows or the filtered history. |
 | 🛡️ Restore my rules | **Firewall** | Inspect, disable or restore PingDiff rules for outbound UDP traffic. |
@@ -80,7 +80,7 @@ The city test measures TCP connection time to provider hosts. Your match may use
 <details>
 <summary><strong>How does DMZ know which lobbies are quiet?</strong></summary>
 
-Rankings use your own reports. By default, zero to three other players counts as quiet. Leave unknown counts unrecorded. PingDiff cannot read live lobby populations.
+Choose **Hajin** or **X01** before saving a lobby. Rankings and history use your own reports for that map. **Older reports** lets you assign previously untagged observations if you remember the map. Unassigned reports stay out of both rankings. The map selector does not change firewall rules. By default, zero to three other players counts as quiet. Leave unknown counts unrecorded. PingDiff cannot read live lobby populations.
 
 </details>
 

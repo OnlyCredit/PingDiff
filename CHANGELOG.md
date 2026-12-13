@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.1.0]
+
+- Separate Hajin and X01 lobby reports, rankings and preferred cities.
+- Preserve older reports without guessing which map they belong to.
+
 ## [3.0.1]
 
 - Read the Windows connection audit state through the native API and recognize the disabled value.
