@@ -39,6 +39,10 @@ PingDiff stores your report locally and tests TCP connectivity to the provider t
 
 </details>
 
+## 🛠️ Firewall unavailable on first launch?
+
+Use version 3.2.1 or newer. A new installation with no PingDiff rules should show zero managed rules. If the error persists, choose **Copy error** beside **Retry** to share a short diagnostic without file paths or IP addresses.
+
 ## 🚀 Get started
 
 1. [Download **PingDiff.exe**](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) and open it. No Python installation is required.

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.1]
+
+- Handle an absent Windows RuleGroup on first launch and before the first write.
+- Reject malformed firewall responses, avoid overlapping refreshes during writes and recheck after failures.
+- Add Copy error and retry TCP probes over the other IP family when available.
+
 ## [3.2.0]
 
 - Save successful and failed COD data center attempts by location.

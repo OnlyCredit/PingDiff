@@ -31,10 +31,21 @@ with tempfile.TemporaryDirectory() as d:
         a.picker.retry.invoke()
         pause(250)
         assert not a.checking and a.rules is None
+        assert (
+            "FW-DENIED" in a.rule_error
+            and a.picker.copy_error.winfo_manager() == "pack"
+        )
     with patch.object(fw, "current", return_value=[]):
         a.picker.retry.invoke()
         pause(250)
         assert not a.checking and a.rules == []
+    assert not a.rule_error and not a.picker.copy_error.winfo_manager()
+    a.writing = True
+    a.rules = None
+    a.refresh_rules()
+    assert not a.checking
+    a.writing = False
+    a.rules = []
     wait.set()
     pause(150)
     assert a.rules == [] and a.location_edits == {"us-chicago": True}

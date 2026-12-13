@@ -197,6 +197,8 @@ class App:
         self.rec = None
         self.busy = False
         self.checking = False
+        self.rule_error = None
+        self.writing = False
         self.rule_message = "Firewall not checked"
         self.rules = None
         self.pending = []
@@ -262,7 +264,7 @@ class App:
         logging.error("Application error", exc_info=(typ, e, tb))
         msg.showerror("PingDiff", str(e)[:650])
 
-    def job(self, work, done, title, quiet=False):
+    def job(self, work, done, title, quiet=False, on_error=None):
         if self.busy:
             raise ValueError("Wait for the current operation to finish.")
         self.busy = True
@@ -272,6 +274,8 @@ class App:
             self.busy = False
             self.status.config(text="Ready" if not err else title + "  •  unavailable")
             if err:
+                if on_error:
+                    on_error()
                 if quiet:
                     self.walltext.set("Unavailable")
                     return
@@ -1579,15 +1583,22 @@ class App:
                 self.go(0)
         self.root.after(3500, self.tick)
 
+    def copy_rule_error(self):
+        if self.rule_error:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.rule_error)
+            self.status.config(text="Copied firewall diagnostic.")
+
     def refresh_rules(self, deadline_ms=16000):
-        import time, queue, subprocess
+        import time, queue
 
         if self.checking:
             return
-        if self.busy and self.rules is not None:
+        if self.writing or (self.busy and self.rules is not None):
             self.status.config(text="Retry after the current operation finishes.")
             return
         self.checking = True
+        self.rule_error = None
         self.rules = None
         self.rule_message = "Reading firewall rules…"
         self.walltext.set("Reading…")
@@ -1617,14 +1628,7 @@ class App:
             self.checking = False
             self.rules = rows
             if error is not None:
-                timeout = isinstance(error, (TimeoutError, subprocess.TimeoutExpired))
-                self.rule_message = (
-                    "Firewall read timed out. Retry."
-                    if timeout
-                    else "Cannot read firewall. Retry as administrator."
-                    if not self.is_admin
-                    else "Firewall unavailable. Retry or check pingdiff.log."
-                )
+                self.rule_message, self.rule_error = fw.read_error(error, self.is_admin)
                 self.walltext.set("Unavailable")
             else:
                 self.rule_message = f"{len(rows)} managed rules"
@@ -1651,6 +1655,8 @@ class App:
         )
         f = bar(self.page)
         btn(f, "Refresh rules", self.refresh_rules)
+        if self.rule_error:
+            btn(f, "Copy error", self.copy_rule_error)
         btn(f, "Enable", lambda: toggle("True"))
         btn(f, "Disable", lambda: toggle("False"))
         btn(f, "Restore previous", lambda: restore())
@@ -1753,13 +1759,18 @@ class App:
                 finally:
                     db.close()
 
+            def recheck():
+                self.writing = False
+                self.refresh_rules()
+
             def success(_):
                 if locations:
                     self.location_edits.clear()
                     self.go(7)
-                self.refresh_rules()
+                recheck()
 
-            self.job(apply, success, "Applying outbound rules …")
+            self.writing = True
+            self.job(apply, success, "Applying outbound rules …", on_error=recheck)
 
         f = bar(w)
         btn(f, "Close", w.destroy)

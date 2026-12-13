@@ -61,7 +61,10 @@ try {
 $r=@(Get-NetFirewallRule -PolicyStore PersistentStore -Group 'PingDiff' -ErrorAction Stop |
     Where-Object {$_.Group -eq 'PingDiff' -and $_.DisplayName -match '^PingDiff .+ #\d+$'})
 } catch {
-    if ($_.FullyQualifiedErrorId -like 'CmdletizationQuery_NotFound_Group,*') {$r=@()} else {throw}
+    if ($_.FullyQualifiedErrorId -in @(
+        'CmdletizationQuery_NotFound_RuleGroup,Get-NetFirewallRule',
+        'CmdletizationQuery_NotFound_Group,Get-NetFirewallRule'
+    )) {$r=@()} else {throw}
 }
 """
 GET = (
@@ -165,7 +168,50 @@ def current():
         return saved_rules()
     except (OSError, ValueError):
         logging.info("Reading rules through NetSecurity instead")
-        return ps(GET, timeout=15)
+        rows = ps(GET, timeout=15)
+        if not isinstance(rows, list):
+            raise ValueError("Invalid firewall response")
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or not all(
+                    isinstance(row.get(k), str) and row[k] for k in ("name", "program")
+                )
+                or row.get("enabled") not in ("True", "False")
+                or row.get("action") not in ("Block", "Allow")
+                or not isinstance(row.get("ips"), list)
+                or not row["ips"]
+            ):
+                raise ValueError("Invalid firewall rule")
+            for ip in row["ips"]:
+                if not isinstance(ip, str):
+                    raise ValueError("Invalid firewall address")
+                norm(ip)
+        return rows
+
+
+def read_error(error, admin):
+    import sys
+    from . import __version__
+
+    if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
+        code, message = "TIMEOUT", "Firewall read timed out. Retry."
+    elif isinstance(error, PermissionError) or "access is denied" in str(error).lower():
+        code, message = (
+            "DENIED",
+            "Firewall access denied." if admin else "Retry as administrator.",
+        )
+    elif isinstance(error, FileNotFoundError):
+        code, message = "MISSING", "Windows PowerShell unavailable."
+    elif isinstance(error, ValueError) or "Unsupported custom" in str(error):
+        code, message = "FORMAT", "Unsupported firewall data."
+    else:
+        code, message = "READ", "Firewall unavailable. Retry."
+    detail = (
+        f"PingDiff {__version__} | FW-{code} | Windows build {sys.getwindowsversion().build}"
+        f" | Admin {bool(admin)} | {type(error).__name__}"
+    )
+    return message, detail
 
 
 @lru_cache(maxsize=100000)
@@ -230,17 +276,26 @@ def apply(store, old, new, read=current, write=ps):
 def tcp(host, count):
     import socket, time
 
-    target = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)[0]
+    targets = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    by_family = {}
+    for target in targets:
+        by_family.setdefault(target[0], target)
+    targets = list(by_family.values())
     samples = []
-    for i in range(count):
-        with socket.socket(*target[:3]) as sock:
-            sock.settimeout(2)
-            start = time.perf_counter()
+    for _ in range(count):
+        for target in targets:
             try:
-                sock.connect(target[4])
+                with socket.socket(*target[:3]) as sock:
+                    sock.settimeout(2)
+                    start = time.perf_counter()
+                    sock.connect(target[4])
+                    elapsed = time.perf_counter() - start
             except OSError:
-                samples.append(-1)
-            else:
-                samples.append(round((time.perf_counter() - start) * 1000, 2))
+                continue
+            samples.append(round(elapsed * 1000, 2))
+            targets = [target] + [t for t in targets if t != target]
+            break
+        else:
+            samples.append(-1)
         time.sleep(0.25)
     return samples

@@ -129,6 +129,9 @@ class Selector:
         self.apply_btn.pack(side="right", ipady=5)
         self.reset_btn = t.Button(footer, text="Undo changes", command=self.reset)
         self.reset_btn.pack(side="right", ipady=5, padx=10)
+        self.copy_error = t.Button(
+            footer, text="Copy error", command=self.a.copy_rule_error
+        )
         self.retry = t.Button(footer, text="Retry", command=self.a.refresh_rules)
         self.summary = tk.Label(
             footer, bg="#19191f", fg=INK, font=("Segoe UI", 11, "bold"), anchor="w"
@@ -325,6 +328,10 @@ class Selector:
                 else "No pending changes"
             )
         )
+        if self.a.rule_error:
+            self.copy_error.pack(side="right", ipady=5, padx=4, before=self.summary)
+        else:
+            self.copy_error.pack_forget()
         if self.a.rules is None and not self.a.checking:
             self.retry.pack(side="right", ipady=5, padx=4, before=self.summary)
         else:
