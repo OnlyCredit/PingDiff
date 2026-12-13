@@ -24,7 +24,7 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 
 - **Test Ping** compares 32 provider targets and sorts responding locations fastest first. The screenshot shows one test run. Your results will vary.
 - **Keep fastest 3** appears when at least four targets reply. It stages blocks for slower responding cities and clears matching blocks for the three fastest. Untested locations and failed probes keep their previous choices. Check the list and select **Review & apply** between matches.
-- **Start Live** shows the latest allowed or blocked event for \`cod.exe\` on Server Select. Click the event to see connection history. **Stop Live** ends recording.
+- **Start Live** shows the latest allowed or blocked event for `cod.exe` on Server Select. Click the event to see connection history. **Stop Live** ends recording.
 
 ## 🚀 Get started
 
