@@ -1,4 +1,5 @@
 from .selector import Selector
+from . import attempts
 import tkinter as tk
 from tkinter import (
     ttk as t,
@@ -1331,6 +1332,171 @@ class App:
             height=10,
         )
 
+    def connection_check(self):
+        import webbrowser
+
+        w = tk.Toplevel(self.root)
+        self.theme.window(w)
+        w.geometry("930x710")
+        w.minsize(860, 650)
+        w.title("PingDiff   /   Data center checks")
+        body = t.Frame(w, padding=16)
+        body.pack(fill="both", expand=True)
+        label(body, "Did COD connect to a data center?", 16, WHITE, True)
+        label(
+            body,
+            "Choose the location you tried. Leave unknown numbers blank. For game events, start Live before you queue.",
+        )
+        f = bar(body)
+        cities = sorted(
+            {
+                r[0]
+                for r in self.s.rows("select distinct city from catalog where city!=''")
+            }
+        )
+        value = self.s.get("last_attempt_city", "")
+        if self.active == 7:
+            visible = self.picker.tree.get_children()
+            if len(visible) == 1 and visible[0] in self.picker.city:
+                value = self.picker.city[visible[0]][0]
+        city = field(f, "Location tried", value, cities, 24)
+        ping = field(f, "In-game ping (ms)", width=18)
+        limit = field(f, "Searching under (ms)", width=19)
+        actions = bar(body)
+        failed = btn(actions, "COD error", lambda: record("COD error"), True)
+        success = btn(actions, "Connected", lambda: record("Connected"))
+        btn(
+            actions,
+            "Activision status ↗",
+            lambda: webbrowser.open("https://support.activision.com/onlineservices"),
+        )
+        status = label(
+            body,
+            "Checks are read-only. A location you tried may differ from where COD placed you.",
+        )
+        detail = tk.Text(
+            body,
+            height=13,
+            wrap="word",
+            font=("Segoe UI", 10),
+            bg=PANEL,
+            fg=WHITE,
+            relief="flat",
+            padx=12,
+            pady=8,
+        )
+        detail.pack(fill="x")
+        g = Grid(
+            body,
+            "Time|Location tried|Outcome|COD ms|Search ms|Provider ms|Blocked UDP",
+            height=3,
+        )
+        data = []
+
+        def display(*_):
+            if not data or not g.w.selection():
+                return
+            row = data[int(g.w.selection()[0])]
+            detail.config(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("end", attempts.describe(row, data))
+            detail.config(state="disabled")
+
+        g.w.bind("<<TreeviewSelect>>", display)
+
+        def refresh():
+            data[:] = attempts.history(self.s)
+            g.fill(
+                [
+                    (stamp, name, out, ms, cap, d["ping"], d["blocked"])
+                    for stamp, out, name, ms, cap, live, d in data
+                ]
+            )
+            if data:
+                g.w.selection_set("0")
+                display()
+            else:
+                detail.insert(
+                    "end",
+                    "No checks saved yet.\n\nWhen the game shows the data center message, click COD error.\nOnce a connection works, click Connected for a comparison.\n\nUse the COD ping field for actual latency only. The search limit is a separate number.\nChecks use the listed provider target when available, plus two websites.\nA successful website test cannot confirm that matchmaking is online.",
+                )
+                detail.config(state="disabled")
+
+        def record(out):
+            if self.busy:
+                status.config(text="Wait for the current test to finish.")
+                return
+            name = city.get().strip()
+            if not name:
+                name = "Unknown"
+            name = next((n for n in cities if n.casefold() == name.casefold()), name)
+
+            def number(v):
+                x = v.get().strip()
+                if not x:
+                    return None
+                if not x.isdecimal() or len(x) > 5:
+                    raise ValueError("Use milliseconds or leave the field blank.")
+                return int(x)
+
+            ms, cap = number(ping), number(limit)
+            stamp = now()
+            since = (datetime.fromisoformat(stamp) - timedelta(minutes=2)).isoformat(
+                " ", timespec="seconds"
+            )
+            live = (
+                "Off"
+                if not self.rec
+                else "On"
+                if self.rec.running and not self.rec.error
+                else "Interrupted"
+            )
+            ranges = {
+                r[0]
+                for r in self.s.rows(
+                    "select address from catalog where city=? and status in ('Community','Infrastructure')",
+                    name,
+                )
+                if r[0] not in HOSTS
+            }
+            path = self.s.get("game") or ""
+            self.s.set("last_attempt_city", name)
+            status.config(
+                text="Checking connection evidence… You may close this window."
+            )
+            for b in [failed, success]:
+                b.config(state="disabled")
+
+            def work():
+                import sqlite3, time
+                from contextlib import closing
+
+                if live == "On":
+                    time.sleep(2.2)
+                with closing(sqlite3.connect(self.s.path / "studio.db")) as db:
+                    events = db.execute(
+                        "select * from events where stamp between ? and ? and program='cod.exe' collate nocase and protocol='udp' collate nocase",
+                        (since, stamp),
+                    ).fetchall()
+                return attempts.check(name, ranges, path, events)
+
+            def done(d):
+                attempts.save(self.s, stamp, out, name, ms, cap, live, d)
+                if not w.winfo_exists():
+                    return
+                for b in [failed, success]:
+                    b.config(state="normal")
+                ping.set("")
+                limit.set("")
+                status.config(
+                    text="Saved locally. Select any row below to compare checks."
+                )
+                refresh()
+
+            self.job(work, done, "Checking data center connection…")
+
+        refresh()
+
     def connections(self):
         label(
             self.page,
@@ -1339,6 +1505,7 @@ class App:
         f = bar(self.page)
         btn(f, "Stop recording" if self.rec else "Start recording", self.toggle, True)
         btn(f, "Frequent addresses", self.frequencies)
+        btn(f, "COD checks", self.connection_check)
         btn(f, "Export", lambda: self.loggrid.save())
         btn(f, "Open files", lambda: os.startfile(self.s.path))
         v = field(bar(self.page), "Search events", getattr(self, "query", ""), width=48)

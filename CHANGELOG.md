@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.2.0]
+
+- Save successful and failed COD data center attempts by location.
+- Compare recorded game latency, search limits, provider timings and recent blocked events.
+
 ## [3.1.0]
 
 - Separate Hajin and X01 lobby reports, rankings and preferred cities.

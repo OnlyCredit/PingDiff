@@ -59,6 +59,8 @@ class Store:
         create table if not exists mp(city,address,stamp,avg,low,high,jitter,loss,detail,method);
         create table if not exists events(stamp,address,port,protocol,result,program,location,role);
         create index if not exists events_by_address on events(address,program,result);
+        create table if not exists attempts(stamp,outcome,city,game_ping,search_limit,live,details);
+        create index if not exists event_time on events(stamp);
         create table if not exists snapshots(stamp,config);
         create view if not exists latency as select city,round(avg(avg),2) as mean,min(low),max(high),round(avg(jitter),2),round(avg(loss),1),count(*),max(case when avg is not null then stamp end),method from mp group by city,method order by avg(avg) is null,avg(avg),avg(loss);
         """)

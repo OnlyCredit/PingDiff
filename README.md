@@ -26,6 +26,19 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 - **Keep fastest 3** appears when at least four targets reply. It stages blocks for slower responding cities and clears matching blocks for the three fastest. Untested locations and failed probes keep their previous choices. Check the list and select **Review & apply** between matches.
 - **Start Live** shows the latest allowed or blocked event for `cod.exe` on Server Select. Click the event to see connection history. **Stop Live** ends recording.
 
+## 🔍 Can't connect to a data center?
+
+Choose **COD error?** in Server Select. Pick the location you tried and mark **COD error** or **Connected**. Enter latency only if you saw a measurement. The matchmaking search limit belongs in **Searching under**. Leave unknowns blank.
+
+PingDiff stores your report locally and tests TCP connectivity to the provider target when available, Activision Support and Microsoft. For more evidence, configure cod.exe and start Live before queueing. The check compares the last two minutes of recorded game UDP events with current PingDiff blocks across all cities. It does not change firewall rules. A rule overlap cannot prove which rule blocked a connection. Reachable websites and providers cannot confirm match availability.
+
+<details>
+<summary>View the connection check</summary>
+
+![Data center check](assets/checks.png)
+
+</details>
+
 ## 🚀 Get started
 
 1. [Download **PingDiff.exe**](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) and open it. No Python installation is required.

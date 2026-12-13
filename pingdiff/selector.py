@@ -93,6 +93,7 @@ class Selector:
             ("Block All", lambda: self.bulk(True)),
             ("Unblock All", lambda: self.bulk(False)),
             ("Test Ping", self.a.test_cities),
+            ("COD error?", self.a.connection_check),
             ("Stop Live" if self.a.rec else "Start Live", self.a.toggle),
         ]:
             t.Button(f, text=title, command=fn).pack(side="left", padx=(0, 8), ipady=4)
