@@ -1355,7 +1355,7 @@ class App:
                 self.go(0)
         self.root.after(3500, self.tick)
 
-    def refresh_rules(self, deadline_ms=8000):
+    def refresh_rules(self, deadline_ms=16000):
         import time, queue, subprocess
 
         if self.checking:
@@ -1735,6 +1735,12 @@ def smoke(path):
 
 
 def main():
+    if "--check-saved-rules" in sys.argv:
+        try:
+            fw.saved_rules()
+        except Exception:
+            sys.exit(1)
+        return
     if "--smoke" in sys.argv:
         try:
             with tempfile.TemporaryDirectory() as p:

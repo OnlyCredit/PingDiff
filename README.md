@@ -20,6 +20,9 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 | [![Multiplayer results sorted by response time](assets/multiplayer.png)](assets/multiplayer.png) | [![Chicago network entries in Server Explorer](assets/server-explorer.png)](assets/server-explorer.png) |
 | Compare provider response times. Your results will vary. | Select a location to see its networks and providers. |
 
+> [!TIP]
+> **Seeing a firewall timeout?** [Download version 2.5.1](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) for faster startup with large rule lists. Close the previous version before opening the new EXE.
+
 ## 🚀 Get started
 
 1. [Download **PingDiff.exe**](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) and open it. No Python installation is required.
@@ -70,7 +73,7 @@ Rankings use your own reports. By default, zero to three other players counts as
 <details>
 <summary><strong>What if the firewall status says Unknown?</strong></summary>
 
-PingDiff could not verify your rules. The check times out after eight seconds. Run as administrator, confirm your game path, and choose **Retry**. Existing rules may still be active.
+PingDiff could not verify your rules. PingDiff 2.5.1 reads saved local rules first. If that fails, it tries Windows NetSecurity. The app stops waiting after 16 seconds. Run as administrator, confirm your game path, and choose **Retry**. Existing rules may still be active.
 
 </details>
 

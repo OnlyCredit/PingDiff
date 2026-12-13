@@ -2,6 +2,8 @@
 
 import base64, json, subprocess, ipaddress, os
 from pathlib import Path
+import logging, re, winreg
+from functools import lru_cache
 from .store import now
 
 
@@ -85,10 +87,88 @@ foreach($x in $d.rules){
 )
 
 
+RULE_KEY = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
+
+
+def decode_saved(value):
+    """Accept only the simple outbound UDP format written by PingDiff."""
+    if "pingdiff" not in value.lower():
+        return None
+    version, *parts = value.split("|")
+    fields = {}
+    remote = []
+    for part in parts:
+        if not part:
+            continue
+        key, eq, val = part.partition("=")
+        if not eq:
+            raise ValueError("Unrecognized field")
+        if key in ("RA4", "RA6"):
+            remote.append(val)
+        elif key in fields:
+            raise ValueError("Nonstandard rule")
+        else:
+            fields[key] = val
+    name = fields.get("Name", "")
+    if fields.get("EmbedCtxt") != "PingDiff" or not re.fullmatch(
+        r"PingDiff .+ #\d+", name
+    ):
+        if (
+            name.lower().startswith("pingdiff ")
+            or fields.get("EmbedCtxt", "").lower() == "pingdiff"
+        ):
+            raise ValueError("Check nonstandard group using Windows")
+        return None
+    if (
+        not re.fullmatch(r"v2\.\d+", version)
+        or set(fields)
+        - {"Name", "App", "EmbedCtxt", "Action", "Protocol", "Active", "Dir"}
+        or fields.get("Dir") != "Out"
+        or fields.get("Protocol") != "17"
+        or fields.get("Action") not in ("Block", "Allow")
+        or fields.get("Active") not in ("TRUE", "FALSE")
+        or not remote
+    ):
+        raise ValueError("Unsupported saved rule format")
+    return dict(
+        name=name,
+        program=fields.get("App") or "Any",
+        enabled=fields["Active"].title(),
+        action=fields["Action"],
+        ips=[norm(x) for x in remote],
+    )
+
+
+def saved_rules():
+    # Read only. Never edit registry values. Retry through NetSecurity if the snapshot changes.
+    with winreg.OpenKey(
+        winreg.HKEY_LOCAL_MACHINE, RULE_KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+    ) as key:
+        before = winreg.QueryInfoKey(key)
+        result = []
+        for i in range(before[1]):
+            _, value, kind = winreg.EnumValue(key, i)
+            if kind != winreg.REG_SZ:
+                raise ValueError("Unexpected registry value")
+            row = decode_saved(value)
+            if row is not None:
+                result.append(row)
+        if before != winreg.QueryInfoKey(key):
+            raise ValueError("Rules changed during read")
+    if not result:
+        raise ValueError("Confirm empty group using Windows")
+    return sorted(result, key=lambda r: r["name"])
+
+
 def current():
-    return ps(GET, timeout=8)
+    try:
+        return saved_rules()
+    except (OSError, ValueError):
+        logging.info("Reading rules through NetSecurity instead")
+        return ps(GET, timeout=15)
 
 
+@lru_cache(maxsize=100000)
 def norm(s):
     n = ipaddress.ip_network(s, strict=False)
     if not n.prefixlen:

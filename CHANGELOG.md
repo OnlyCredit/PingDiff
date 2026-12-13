@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.5.1]
+
+- Read saved local PingDiff rules in one pass to reduce firewall timeouts.
+- Fall back to Windows NetSecurity when the saved rule list is empty, inaccessible or unsupported.
+- Keep existing rules untouched during startup.
+
 ## [2.5.0]
 
 - Browse server locations in a single checklist with Block All, Unblock All and a review step.
