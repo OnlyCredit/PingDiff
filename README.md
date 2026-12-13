@@ -46,7 +46,7 @@ Use version 3.2.1 or newer. A new installation with no PingDiff rules should sho
 ## 🚀 Get started
 
 1. [Download **PingDiff.exe**](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe) and open it. No Python installation is required.
-2. To manage blocks or record connections, run as administrator and select **cod.exe** in **Settings**.
+2. Double-click **PingDiff.exe** and approve the Windows administrator prompt. If you cancel, the app closes. Select **cod.exe** in **Settings**.
 3. In **Server Select**, click a location. **Will block** means the change is pending. Click again to undo it.
 4. Between matches, choose **Review & apply** and check the list before confirming.
 
@@ -76,7 +76,7 @@ While recording, PingDiff saves public remote addresses locally. **Connections �
 <details>
 <summary><strong>Start Live says it cannot read the audit policy. What should I do?</strong></summary>
 
-Close older copies of PingDiff, download 3.0.1 or later, and right-click **PingDiff.exe → Run as administrator**. Click **Start Live**. The updated reader recognizes disabled auditing. If Windows still reports error 5 or 1314, your account may lack the required policy permissions. On a managed PC, contact your administrator. Server browsing and Test Ping still work without recording.
+Close older copies of PingDiff, open version 3.2.2 or later and approve the Windows prompt. Click **Start Live**. The updated reader recognizes disabled auditing. If Windows still reports error 5 or 1314, your account may lack the required policy permissions. On a managed PC, contact your administrator. Server browsing and Test Ping still work without recording.
 
 </details>
 
@@ -104,7 +104,7 @@ Choose **Hajin** or **X01** before saving a lobby. Rankings and history use your
 <details>
 <summary><strong>What if the firewall status says Unknown?</strong></summary>
 
-PingDiff could not verify your rules. PingDiff reads saved local rules first. If that fails, it tries Windows NetSecurity. The app stops waiting after 16 seconds. Run as administrator, confirm your game path, and choose **Retry**. Existing rules may still be active.
+PingDiff could not verify your rules. PingDiff reads saved local rules first. If that fails, it tries Windows NetSecurity. The app stops waiting after 16 seconds. Confirm your game path, and choose **Retry**. Existing rules may still be active.
 
 </details>
 

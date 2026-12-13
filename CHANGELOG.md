@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.2.2]
+
+- The Windows EXE requests administrator access automatically when opened. Windows can ask for consent or administrator credentials.
+
 ## [3.2.1]
 
 - Handle an absent Windows RuleGroup on first launch and before the first write.
