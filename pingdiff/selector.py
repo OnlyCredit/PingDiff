@@ -7,6 +7,8 @@ import tkinter as tk
 from tkinter import ttk as t, messagebox
 from . import regions, firewall as fw
 from .store import HOSTS
+from . import zones
+from .globe import Globe, PLACES
 
 BG = "#0b0b0d"
 INK = "#f7f7fb"
@@ -97,11 +99,14 @@ class Selector:
             ("Stop Live" if self.a.rec else "Start Live", self.a.toggle),
         ]:
             t.Button(f, text=title, command=fn).pack(side="left", padx=(0, 8), ipady=4)
+        self.map_button = t.Button(f, text="Globe", command=self.toggle_map)
+        self.map_button.pack(side="left", ipady=4)
         self.info = t.Frame(p)
         self.info.pack(fill="x", pady=(0, 8))
         self.best = t.Label(self.info, text="", style="Muted.TLabel")
         self.best.pack(side="left")
         self.fast = t.Button(self.info, text="Keep fastest 3", command=self.prefer)
+        self.globe = Globe(self)
         if self.a.rec:
             self.live = tk.Label(
                 p,
@@ -117,7 +122,7 @@ class Selector:
             self.live.bind("<Button-1>", lambda _: self.a.go(4))
             self.update_live()
         self.q = tk.StringVar()
-        entry = t.Entry(f, textvariable=self.q, width=24)
+        entry = t.Entry(f, textvariable=self.q, width=16)
         entry.pack(side="right", ipady=4)
         entry.bind("<Escape>", lambda _: self.q.set(""))
         t.Label(f, text="Search  ", style="Muted.TLabel").pack(side="right")
@@ -155,18 +160,19 @@ class Selector:
         )
         self.tree = w = t.Treeview(
             p,
-            columns=("region", "country", "ping", "status"),
+            columns=("region", "country", "ping", "time", "status"),
             style="Simple.Treeview",
             selectmode="none",
             cursor="hand2",
             height=5,
         )
         for key, title, width in [
-            ("#0", "Server location", 270),
-            ("region", "Region", 140),
-            ("country", "Country", 90),
+            ("#0", "Server location", 222),
+            ("region", "Region", 115),
+            ("country", "Country", 85),
             ("ping", "Ping", 100),
-            ("status", "Block status", 160),
+            ("time", "Local time", 110),
+            ("status", "Block status", 134),
         ]:
             w.heading(key, text=title, anchor="w")
             w.column(key, width=width, minwidth=70)
@@ -186,10 +192,69 @@ class Selector:
         w.bind("<Button-1>", self.click)
         w.bind("<space>", self.keyboard)
         w.bind("<Return>", self.keyboard)
+        self.display_map()
         self.q.trace_add("write", lambda *_: self.refresh(True))
 
+    def clock(self):
+        for k in self.tree.get_children():
+            if k in self.city:
+                self.tree.set(k, "time", self.local(k))
+
+    def local(self, k):
+        stamp = zones.local_time(k)
+        return stamp.strftime("%I:%M %p").lstrip("0") if stamp else "—"
+
+    def toggle_map(self):
+        self.a.show_globe = not self.a.show_globe
+        self.display_map()
+
+    def display_map(self):
+        show = self.a.show_globe
+        self.map_button.config(text="List" if show else "Globe")
+        self.tree.config(displaycolumns=("ping", "status") if show else "#all")
+        self.tree.column("#0", width=175 if show else 222)
+        self.tree.column("ping", width=84 if show else 100)
+        self.tree.column("status", width=120 if show else 134)
+        if show:
+            self.globe.pack(side="left", fill="y", before=self.tree, padx=(0, 10))
+            self.globe.draw()
+        else:
+            self.globe.pack_forget()
+
     def update_live(self):
-        self.live.config(text="Latest game event    •    " + self.a.live_text())
+        row = (
+            self.s.latest_game(self.a.live_start)
+            if self.a.rec.running and not self.a.rec.error
+            else None
+        )
+        hits = []
+        if row and row[3].lower() == "udp" and not row[6].startswith("Possible auth"):
+            hits = [
+                k
+                for k, (name, _) in self.city.items()
+                if k in PLACES
+                and any(
+                    part == name or part.startswith(name + " ")
+                    for part in row[5].split(", ")
+                )
+            ]
+        k = hits[0] if len(hits) == 1 else None
+        if self.globe.live != k:
+            self.globe.live = k
+            if k:
+                self.globe.center(k)
+            else:
+                self.globe.draw()
+        detail = (
+            self.a.live_text()
+            if not k
+            else f"{self.city[k][0]}   /   {self.city[k][1]}      •      {row[4]} UDP      •      {row[0][-8:]}"
+        )
+        self.live.config(
+            text="Latest game event    •    " + detail,
+            fg=RED if row and row[4] == "Blocked" else GREEN,
+            bg="#32181e" if row and row[4] == "Blocked" else "#152922",
+        )
 
     def ranked(self):
         return sorted(
@@ -222,6 +287,8 @@ class Selector:
             self.tree.focus_set()
             self.tree.focus(k)
             self.toggle(k)
+            if self.a.show_globe:
+                self.globe.center(k)
         return "break"
 
     def keyboard(self, e):
@@ -254,6 +321,20 @@ class Selector:
         self.refresh()
 
     def refresh(self, top=False):
+        ready = self.a.rules is not None
+        self.a.fire_badge.config(
+            text="●   "
+            + (
+                "Firewall ready"
+                if ready
+                else "Checking firewall"
+                if self.a.checking
+                else "Firewall unchecked"
+                if not self.a.rule_error
+                else "Firewall unavailable"
+            ),
+            fg=GREEN if ready else GOLD,
+        )
         w = self.tree
         pos = w.yview()[0]
         focus = w.focus()
@@ -285,7 +366,7 @@ class Selector:
                 continue
             state = self.current[k]
             tag = "stripe" if count % 2 else "plain"
-            status = "No exact block" if self.known else "Unknown"
+            status = "Open" if self.known else "Unknown"
             if k in self.edits:
                 state, tag, status = (
                     ("on", "block", "Will block")
@@ -310,7 +391,7 @@ class Selector:
                 iid=k,
                 text="   " + name,
                 image=self.a.theme.boxes[state],
-                values=(region, cc, ping, status),
+                values=(region, cc, ping, self.local(k), status),
                 tags=(tag,),
             )
             count += 1
@@ -319,6 +400,12 @@ class Selector:
         if w.exists(focus) and focus:
             w.focus(focus)
         w.yview_moveto(0 if top else pos)
+        if self.a.show_globe:
+            keys = w.get_children()
+            if query and len(keys) == 1 and keys[0] in PLACES:
+                self.globe.center(keys[0])
+            else:
+                self.globe.draw()
         n = len(self.edits)
         self.summary.config(
             text=f"{count} locations    •    "
@@ -341,7 +428,7 @@ class Selector:
             if self.a.rules is None
             else "Choose cod.exe in Settings."
             if not self.path
-            else "Only exact PingDiff blocks for cod.exe are shown."
+            else "Open means no exact PingDiff block for cod.exe."
         )
         for b in [self.apply_btn, self.reset_btn]:
             b.config(state="normal" if n else "disabled")

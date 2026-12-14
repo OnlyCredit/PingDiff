@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.0]
+
+- Add a rotatable offline globe with shared server selections and a live event marker.
+- Show local time, firewall status and a compact latest-event banner.
+- Check for GitHub updates on startup and verify user-requested downloads.
+- Set the native PingDiff window and taskbar icons.
+
 ## [3.2.2]
 
 - The Windows EXE requests administrator access automatically when opened. Windows can ask for consent or administrator credentials.

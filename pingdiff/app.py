@@ -1,5 +1,5 @@
 from .selector import Selector
-from . import attempts
+from . import attempts, updates, __version__
 import tkinter as tk
 from tkinter import (
     ttk as t,
@@ -210,7 +210,10 @@ class App:
         root.geometry("1240x790")
         root.minsize(1100, 660)
         self.theme = theme.Theme(root)
-        root.iconbitmap(theme.icon_path())
+        if icon := theme.icon_path():
+            root.iconbitmap(default=icon)
+            root.iconbitmap(icon)
+            root.after_idle(theme.set_window_icon, root, icon)
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
         if not test:
@@ -246,6 +249,12 @@ class App:
             )
             b.pack(fill="x", ipady=10, padx=10, pady=2)
             self.buttons[i] = b
+        self.show_globe = False
+        self.update_info = None
+        self.updating = False
+        self.update_button = t.Button(
+            nav, command=self.get_update, style="Accent.TButton"
+        )
         self.ind = label(nav, "     ●   Idle", 10, DIM, True, "#101013", pady=15)
         self.status = label(root, "", 10, DIM, padx=24, pady=8)
         self.status.pack_configure(side="bottom")
@@ -253,6 +262,8 @@ class App:
         self.page.pack(fill="both", expand=True)
         self.go(7)
         if not test:
+            if self.s.get("auto_update", "1") == "1":
+                root.after(1400, self.check_updates)
             root.after(300, self.refresh_rules)
             root.after(2500, self.tick)
             if (s.path / "connection-audit.txt").exists():
@@ -310,7 +321,12 @@ class App:
             RED,
             True,
         )
-        h = label(self.page, PAGES[i], 23, WHITE, True)
+        header = t.Frame(self.page)
+        header.pack(fill="x")
+        h = label(header, PAGES[i], 23, WHITE, True)
+        if i == 7:
+            self.fire_badge = tk.Label(header, bg=BG, font=("Segoe UI", 10, "bold"))
+            self.fire_badge.place(relx=1, rely=0.5, anchor="e")
         for n, color in enumerate(("#929299", "#c6c6cf", WHITE)):
             self.root.after(
                 n * 40,
@@ -1570,6 +1586,10 @@ class App:
         self.go(7 if self.active == 7 else 4)
 
     def tick(self):
+        minute = datetime.now().minute
+        if self.active == 7 and getattr(self, "clock_minute", None) != minute:
+            self.picker.clock()
+            self.clock_minute = minute
         if self.rec:
             if not self.rec.running:
                 self.ind.config(text="     ●   Recorder stopped", fg=RED)
@@ -1808,8 +1828,94 @@ class App:
         else:
             details()
 
+    def check_updates(self, manual=False):
+        import queue
+
+        if self.updating:
+            return
+        self.updating = True
+        if manual:
+            self.status.config(text="Checking GitHub…")
+        replies = queue.SimpleQueue()
+
+        def worker():
+            try:
+                replies.put((updates.check(), None))
+            except Exception as exc:
+                replies.put((None, exc))
+
+        def poll():
+            try:
+                info, err = replies.get_nowait()
+            except queue.Empty:
+                self.root.after(150, poll)
+                return
+            self.updating = False
+            if err:
+                if manual:
+                    self.status.config(text="Could not check GitHub. Try again later.")
+                return
+            self.update_info = info
+            if info:
+                self.update_button.config(text="Download " + info[0])
+                self.update_button.pack(side="bottom", fill="x", padx=10, pady=8)
+                if manual:
+                    self.get_update()
+            else:
+                self.update_button.pack_forget()
+                if manual:
+                    self.status.config(
+                        text="PingDiff " + __version__ + " is up to date."
+                    )
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.root.after(150, poll)
+
+    def get_update(self):
+        info = self.update_info
+        if not info:
+            return
+        if self.busy:
+            self.status.config(text="Wait for the current task to finish.")
+            return
+        path = files.asksaveasfilename(
+            title="Save verified PingDiff update as a new file",
+            initialfile="PingDiff-" + info[0] + ".exe",
+            defaultextension=".exe",
+            filetypes=[("Windows app", "*.exe")],
+        )
+        if not path:
+            return
+
+        def saved(dest):
+            msg.showinfo(
+                "Verified download",
+                f"Saved {dest}\n\nClose this version and open the new EXE. Your settings stay on this PC.",
+            )
+
+        self.job(
+            lambda: updates.download(info, path),
+            saved,
+            "Downloading and verifying PingDiff…",
+        )
+
     def settings(self):
-        btn(bar(self.page), "Ping history & individual tests", lambda: self.go(2))
+        options = bar(self.page)
+        btn(options, "Ping history & individual tests", lambda: self.go(2))
+        btn(
+            options,
+            "Check updates  ·  " + __version__,
+            lambda: self.check_updates(True),
+        )
+        auto = tk.StringVar(value=self.s.get("auto_update", "1"))
+        t.Checkbutton(
+            options,
+            text="Check on startup",
+            variable=auto,
+            onvalue="1",
+            offvalue="0",
+            command=lambda: self.s.set("auto_update", auto.get()),
+        ).pack(side="left", padx=8)
         s = self.s
         label(self.page, "Game executable", 12, WHITE, True)
         label(
@@ -2001,6 +2107,7 @@ def main():
         format="%(asctime)s %(message)s",
     )
     try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OnlyCredit.PingDiff")
         root = tk.Tk()
         app = App(root, path)
         root.mainloop()

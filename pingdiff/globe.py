@@ -1,0 +1,220 @@
+"""Offline orthographic globe. Natural Earth public-domain 1:110m land outlines."""
+
+import json
+import tkinter as tk
+from pathlib import Path
+from math import radians, sin, cos, hypot
+from functools import lru_cache
+
+DATA = Path(__file__).resolve().parent.parent / "data"
+PLACES = json.loads((DATA / "places.json").read_text())
+
+
+def vector(lat, lon):
+    a, b = radians(lat), radians(lon)
+    return cos(a) * sin(b), sin(a), cos(a) * cos(b)
+
+
+@lru_cache(maxsize=1)
+def geography():
+    land = json.loads((DATA / "land.json").read_text())
+    grid = [[(x, y) for x in range(-180, 181, 4)] for y in range(-60, 61, 30)]
+    grid += [[(x, y) for y in range(-90, 91, 3)] for x in range(-180, 180, 30)]
+    return [
+        (color, [vector(y, x) for x, y in line])
+        for lines, color in [(grid, "#20354c"), (land, "#517793")]
+        for line in lines
+    ]
+
+
+class Globe(tk.Canvas):
+    def __init__(self, picker):
+        super().__init__(
+            picker.a.page, bg="#10151f", width=365, height=100, highlightthickness=0
+        )
+        self.p = picker
+        self.lat, self.lon = 22, -62
+        self.zoom = 1
+        self.points = []
+        self.live = None
+        self.selected = None
+        self.origin = None
+        self.bind("<Configure>", self.draw)
+        self.bind("<Button-1>", self.press)
+        self.bind("<B1-Motion>", self.drag)
+        self.bind("<ButtonRelease-1>", self.release)
+        self.bind("<Motion>", self.hover)
+        self.bind("<Leave>", lambda e: self.delete("tip"))
+        self.bind("<MouseWheel>", self.scroll)
+        self.bind("<Button-3>", self.reset)
+
+    def reset(self, e):
+        self.zoom = 1
+        self.lat, self.lon = 22, -62
+        self.draw()
+
+    def scroll(self, e):
+        self.zoom = max(1, min(8, self.zoom * (1.25 if e.delta > 0 else 0.8)))
+        self.draw()
+
+    def press(self, e):
+        self.origin = (e.x, e.y, self.lat, self.lon)
+        self.moved = False
+
+    def drag(self, e):
+        if not self.origin:
+            return
+        x, y, a, b = self.origin
+        if hypot(e.x - x, e.y - y) < 4 and not self.moved:
+            return
+        self.moved = True
+        self.lat = max(-89, min(89, a + (e.y - y) * 0.42 / self.zoom))
+        self.lon = b - (e.x - x) * 0.42 / self.zoom
+        self.draw()
+
+    def near(self, e):
+        return sorted(
+            (hypot(x - e.x, y - e.y), k)
+            for x, y, k in self.points
+            if hypot(x - e.x, y - e.y) < 9
+        )
+
+    def hover(self, e):
+        self.delete("tip")
+        hits = self.near(e)
+        self.config(cursor="hand2" if hits else "fleur")
+        if hits:
+            k = hits[0][1]
+            name = self.p.city[k][0]
+            self.caption(name + "   •   " + self.p.tree.set(k, "status"), 20, "tip")
+
+    def release(self, e):
+        if not self.origin:
+            return
+        self.origin = None
+        hits = self.near(e)
+        if self.moved or not hits:
+            return
+        k = hits[0][1]
+        self.selected = k
+        self.p.tree.focus(k)
+        self.p.tree.see(k)
+        if len(hits) > 1:
+            menu = tk.Menu(self, tearoff=False, bg="#20232e", fg="white")
+            for _, key in hits:
+                menu.add_command(
+                    label=self.p.city[key][0] + "    " + self.p.tree.set(key, "status"),
+                    command=lambda key=key: self.choose(key),
+                )
+            try:
+                menu.tk_popup(e.x_root, e.y_root)
+            finally:
+                menu.destroy()
+        else:
+            self.choose(k)
+
+    def choose(self, k):
+        self.selected = k
+        self.p.toggle(k)
+        self.p.tree.focus(k)
+        self.p.tree.see(k)
+
+    def center(self, k):
+        if k in PLACES:
+            self.lat, self.lon = PLACES[k]
+            self.selected = k
+            self.draw()
+
+    def caption(self, text, y, tag):
+        x = self.winfo_width() / 2
+        self.create_rectangle(
+            0, y - 14, x * 2, y + 14, fill="#10151f", outline="", tags=tag
+        )
+        self.create_text(
+            x, y, text=text, fill="#e3edf9", font=("Segoe UI", 10, "bold"), tags=tag
+        )
+
+    def draw(self, e=None):
+        if not self.winfo_ismapped() and e is None:
+            return
+        self.delete("all")
+        self.points = []
+        w, h = self.winfo_width(), self.winfo_height()
+        if min(w, h) < 80:
+            return
+        cx, cy = w / 2, h / 2
+        r = max(12, min(cx - 15, cy - 44)) * self.zoom
+        sa, ca = sin(radians(self.lat)), cos(radians(self.lat))
+        sb, cb = sin(radians(self.lon)), cos(radians(self.lon))
+
+        def project(x, y, z):
+            depth = x * sb + z * cb
+            if depth * ca + y * sa < 0:
+                return None
+            return cx + r * (x * cb - z * sb), cy - r * (y * ca - depth * sa)
+
+        for d, color in [(7, "#152133"), (3, "#21374c"), (0, "#102239")]:
+            self.create_oval(
+                cx - r - d,
+                cy - r - d,
+                cx + r + d,
+                cy + r + d,
+                fill=color,
+                outline="#3e5e78" if d == 0 else "",
+            )
+        for color, line in geography():
+            path = []
+            for v in line:
+                pt = project(*v)
+                if pt:
+                    path.extend(pt)
+                elif path:
+                    if len(path) > 2:
+                        self.create_line(*path, fill=color)
+                    path = []
+            if len(path) > 2:
+                self.create_line(*path, fill=color)
+        for k in self.p.tree.get_children():
+            if k not in PLACES:
+                continue
+            pt = project(*vector(*PLACES[k]))
+            if not pt:
+                continue
+            x, y = pt
+            if not (0 < x < w and 34 < y < h - 36):
+                continue
+            self.points.append((x, y, k))
+            status = self.p.tree.set(k, "status")
+            color = {
+                "Blocked": "#ff5365",
+                "Will block": "#ff5365",
+                "Partly blocked": "#ffbd60",
+                "Unknown": "#c1d6ed",
+            }.get(status, "#55e6b2")
+            self.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, outline="#0a1420")
+        for x, y, k in self.points:
+            if k == self.live or k == self.selected:
+                self.create_oval(
+                    x - 9,
+                    y - 9,
+                    x + 9,
+                    y + 9,
+                    outline="#ffca5b" if k == self.live else "white",
+                    width=2,
+                )
+        k = self.live or self.selected
+        self.caption(
+            (("Latest event   •   " if self.live else "") + self.p.city[k][0])
+            if k
+            else "Server locations",
+            20,
+            "title",
+        )
+        self.create_rectangle(0, h - 35, w, h, fill="#10151f", outline="")
+        self.create_text(
+            cx,
+            h - 18,
+            text="Drag to rotate   ·   Scroll to zoom   ·   Right-click to reset",
+            fill="#a4b4c9",
+            font=("Segoe UI", 9),
+        )

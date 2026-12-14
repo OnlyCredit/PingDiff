@@ -26,6 +26,18 @@ PingDiff helps Call of Duty players choose which locations to block, compare con
 - **Keep fastest 3** appears when at least four targets reply. It stages blocks for slower responding cities and clears matching blocks for the three fastest. Untested locations and failed probes keep their previous choices. Check the list and select **Review & apply** between matches.
 - **Start Live** shows the latest allowed or blocked event for `cod.exe` on Server Select. Click the event to see connection history. **Stop Live** ends recording.
 
+## 🌐 Explore the globe
+
+Choose **Globe** beside **Start Live**. Drag to rotate, scroll to zoom and right-click to reset. Click a dot to stage a selection, then **Review & apply**. Use **List** to switch back. The checklist includes locations without map coordinates. Open means no exact PingDiff block for the selected game path. Local times are approximate.
+
+![PingDiff globe with sample activity](assets/globe.png)
+
+*Server Select and Globe screenshots use simulated events, rules and ping results.* A gold ring marks the latest uniquely mapped game UDP event, including blocked attempts. This cannot confirm the match host. Positions are approximate city or region markers. The offline globe uses [Natural Earth land outlines](https://www.naturalearthdata.com/about/terms-of-use/).
+
+## 🔄 Updates
+
+PingDiff checks GitHub for stable versions on startup. Click **Download** in the sidebar to save a new EXE. PingDiff checks its size and SHA-256 against the GitHub release. Close the old version and open the new file. To check manually or turn off startup checks, open **Settings**. The updater sends no game logs or server selections.
+
 ## 🔍 Can't connect to a data center?
 
 Choose **COD error?** in Server Select. Pick the location you tried and mark **COD error** or **Connected**. Enter latency only if you saw a measurement. The matchmaking search limit belongs in **Searching under**. Leave unknowns blank.

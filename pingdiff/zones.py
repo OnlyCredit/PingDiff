@@ -53,6 +53,12 @@ ZONES: dict[str, tuple[float, str]] = {
     "bh-bahrain": (3, ""), "sa-jeddah": (3, ""), "sa-riyadh": (3, ""),
     "il-jerusalem": (2, "il"), "ma-casablanca": (1, ""),
     "cn-beijing": (8, ""), "cn-ningxia": (8, ""), "cn-china": (8, ""),
+    "extra-Bluffdale-US": (-7,"us"), "extra-Graz-AT": (1,"eu"),
+    "extra-Kaltenleutgeben-AT": (1,"eu"), "extra-Langenrohr-AT": (1,"eu"),
+    "extra-Langenzersdorf-AT": (1,"eu"), "extra-Lombard-US": (-6,"us"),
+    "extra-Manassas-US": (-5,"us"), "extra-Ried Im Innkreis-AT": (1,"eu"),
+    "extra-Seinajoki-FI": (2,"eu"), "extra-Sunnyvale-US": (-8,"us"),
+    "extra-Waizenkirchen-AT": (1,"eu"), "extra-Yokohama-JP": (9,""),
     "kr-chuncheon": (9, ""), "my-johor": (8, ""), "id-batam": (7, ""),
 }
 

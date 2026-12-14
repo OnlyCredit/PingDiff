@@ -1,0 +1,462 @@
+{
+  "us-virginia": [
+    39.0,
+    -77.5
+  ],
+  "us-new-jersey": [
+    40.7,
+    -74.2
+  ],
+  "us-ohio": [
+    40.0,
+    -83.0
+  ],
+  "us-atlanta": [
+    33.75,
+    -84.39
+  ],
+  "us-miami": [
+    25.76,
+    -80.19
+  ],
+  "ca-quebec": [
+    46.8,
+    -71.2
+  ],
+  "ca-montreal": [
+    45.5,
+    -73.6
+  ],
+  "us-south-carolina": [
+    33.0,
+    -80.0
+  ],
+  "us-chicago": [
+    41.88,
+    -87.63
+  ],
+  "us-iowa": [
+    41.26,
+    -95.86
+  ],
+  "us-st-louis": [
+    38.63,
+    -90.2
+  ],
+  "us-dallas": [
+    32.78,
+    -96.8
+  ],
+  "ca-toronto": [
+    43.65,
+    -79.38
+  ],
+  "mx-queretaro": [
+    20.59,
+    -100.39
+  ],
+  "us-san-antonio": [
+    29.42,
+    -98.49
+  ],
+  "us-minneapolis": [
+    44.98,
+    -93.27
+  ],
+  "us-kansas-city": [
+    39.1,
+    -94.58
+  ],
+  "us-houston": [
+    29.76,
+    -95.37
+  ],
+  "us-memphis": [
+    35.15,
+    -90.05
+  ],
+  "mx-monterrey": [
+    25.69,
+    -100.32
+  ],
+  "us-seattle": [
+    47.6,
+    -122.33
+  ],
+  "us-bay-area": [
+    37.5,
+    -122.2
+  ],
+  "us-los-angeles": [
+    34.05,
+    -118.24
+  ],
+  "us-phoenix": [
+    33.45,
+    -112.07
+  ],
+  "us-salt-lake-city": [
+    40.76,
+    -111.89
+  ],
+  "us-wyoming": [
+    41.14,
+    -104.82
+  ],
+  "us-oregon": [
+    45.6,
+    -121.18
+  ],
+  "us-las-vegas": [
+    36.17,
+    -115.14
+  ],
+  "us-honolulu": [
+    21.31,
+    -157.86
+  ],
+  "ca-calgary": [
+    51.05,
+    -114.07
+  ],
+  "us-denver": [
+    39.74,
+    -104.99
+  ],
+  "br-sao-paulo": [
+    -23.55,
+    -46.63
+  ],
+  "cl-santiago": [
+    -33.45,
+    -70.67
+  ],
+  "br-northeast": [
+    -3.73,
+    -38.52
+  ],
+  "br-rio": [
+    -22.91,
+    -43.17
+  ],
+  "co-bogota": [
+    4.71,
+    -74.07
+  ],
+  "ar-buenos-aires": [
+    -34.6,
+    -58.38
+  ],
+  "gb-london": [
+    51.51,
+    -0.13
+  ],
+  "fr-paris": [
+    48.86,
+    2.35
+  ],
+  "be-belgium": [
+    50.85,
+    4.35
+  ],
+  "nl-amsterdam": [
+    52.37,
+    4.9
+  ],
+  "es-madrid": [
+    40.42,
+    -3.7
+  ],
+  "ie-ireland": [
+    53.35,
+    -6.26
+  ],
+  "fr-marseille": [
+    43.3,
+    5.37
+  ],
+  "gb-cardiff": [
+    51.48,
+    -3.18
+  ],
+  "gb-manchester": [
+    53.48,
+    -2.24
+  ],
+  "de-frankfurt": [
+    50.11,
+    8.68
+  ],
+  "ch-zurich": [
+    47.38,
+    8.54
+  ],
+  "it-milan": [
+    45.46,
+    9.19
+  ],
+  "pl-warsaw": [
+    52.23,
+    21.01
+  ],
+  "at-vienna": [
+    48.21,
+    16.37
+  ],
+  "de-berlin": [
+    52.52,
+    13.4
+  ],
+  "ch-geneva": [
+    46.2,
+    6.14
+  ],
+  "it-turin": [
+    45.07,
+    7.69
+  ],
+  "de-hamburg": [
+    53.55,
+    10.0
+  ],
+  "rs-belgrade": [
+    44.82,
+    20.46
+  ],
+  "bg-sofia": [
+    42.7,
+    23.32
+  ],
+  "ro-bucharest": [
+    44.43,
+    26.1
+  ],
+  "ua-kyiv": [
+    50.45,
+    30.52
+  ],
+  "fi-finland": [
+    60.17,
+    24.94
+  ],
+  "se-sweden": [
+    59.33,
+    18.07
+  ],
+  "dk-copenhagen": [
+    55.68,
+    12.57
+  ],
+  "no-oslo": [
+    59.91,
+    10.75
+  ],
+  "no-stavanger": [
+    58.97,
+    5.73
+  ],
+  "qa-doha": [
+    25.29,
+    51.53
+  ],
+  "sa-dammam": [
+    26.42,
+    50.09
+  ],
+  "il-tel-aviv": [
+    32.08,
+    34.78
+  ],
+  "ae-abu-dhabi": [
+    24.45,
+    54.38
+  ],
+  "ae-dubai": [
+    25.2,
+    55.27
+  ],
+  "bh-bahrain": [
+    26.22,
+    50.59
+  ],
+  "sa-jeddah": [
+    21.49,
+    39.19
+  ],
+  "sa-riyadh": [
+    24.71,
+    46.68
+  ],
+  "il-jerusalem": [
+    31.77,
+    35.21
+  ],
+  "za-johannesburg": [
+    -26.2,
+    28.05
+  ],
+  "za-cape-town": [
+    -33.92,
+    18.42
+  ],
+  "ma-casablanca": [
+    33.57,
+    -7.59
+  ],
+  "jp-tokyo": [
+    35.68,
+    139.69
+  ],
+  "kr-seoul": [
+    37.57,
+    126.98
+  ],
+  "hk-hong-kong": [
+    22.32,
+    114.17
+  ],
+  "sg-singapore": [
+    1.35,
+    103.82
+  ],
+  "in-pune": [
+    18.52,
+    73.86
+  ],
+  "in-hyderabad": [
+    17.39,
+    78.49
+  ],
+  "id-jakarta": [
+    -6.21,
+    106.85
+  ],
+  "jp-osaka": [
+    34.69,
+    135.5
+  ],
+  "in-nagpur": [
+    21.15,
+    79.09
+  ],
+  "in-jamnagar": [
+    22.47,
+    70.07
+  ],
+  "kr-busan": [
+    35.18,
+    129.08
+  ],
+  "my-kuala-lumpur": [
+    3.14,
+    101.69
+  ],
+  "in-chennai": [
+    13.08,
+    80.27
+  ],
+  "tw-taiwan": [
+    25.03,
+    121.57
+  ],
+  "in-mumbai": [
+    19.08,
+    72.88
+  ],
+  "in-delhi": [
+    28.61,
+    77.21
+  ],
+  "th-bangkok": [
+    13.76,
+    100.5
+  ],
+  "in-bangalore": [
+    12.97,
+    77.59
+  ],
+  "cn-beijing": [
+    39.9,
+    116.41
+  ],
+  "cn-ningxia": [
+    38.47,
+    106.27
+  ],
+  "kr-chuncheon": [
+    37.88,
+    127.73
+  ],
+  "my-johor": [
+    1.49,
+    103.74
+  ],
+  "id-batam": [
+    1.13,
+    104.05
+  ],
+  "au-sydney": [
+    -33.87,
+    151.21
+  ],
+  "au-canberra": [
+    -35.28,
+    149.13
+  ],
+  "au-melbourne": [
+    -37.81,
+    144.96
+  ],
+  "nz-auckland": [
+    -36.85,
+    174.76
+  ],
+  "extra-Bluffdale-US": [
+    40.49,
+    -111.94
+  ],
+  "extra-Graz-AT": [
+    47.07,
+    15.44
+  ],
+  "extra-Kaltenleutgeben-AT": [
+    48.12,
+    16.2
+  ],
+  "extra-Langenrohr-AT": [
+    48.3,
+    16.01
+  ],
+  "extra-Langenzersdorf-AT": [
+    48.31,
+    16.36
+  ],
+  "extra-Lombard-US": [
+    41.88,
+    -88.01
+  ],
+  "extra-Manassas-US": [
+    38.75,
+    -77.48
+  ],
+  "extra-Ried Im Innkreis-AT": [
+    48.21,
+    13.49
+  ],
+  "extra-Seinajoki-FI": [
+    62.79,
+    22.84
+  ],
+  "extra-Sunnyvale-US": [
+    37.37,
+    -122.04
+  ],
+  "extra-Waizenkirchen-AT": [
+    48.33,
+    13.86
+  ],
+  "extra-Yokohama-JP": [
+    35.44,
+    139.64
+  ]
+}
