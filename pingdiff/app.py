@@ -249,7 +249,7 @@ class App:
             )
             b.pack(fill="x", ipady=10, padx=10, pady=2)
             self.buttons[i] = b
-        self.show_globe = False
+        self.show_globe = True
         self.update_info = None
         self.updating = False
         self.update_button = t.Button(

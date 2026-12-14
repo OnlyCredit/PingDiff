@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.3.1]
+
+- Open the globe beside the server list on startup.
+- Simplify setup, troubleshooting and update instructions.
+
 ## [3.3.0]
 
 - Add a rotatable offline globe with shared server selections and a live event marker.

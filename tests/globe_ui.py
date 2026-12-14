@@ -12,8 +12,9 @@ with tempfile.TemporaryDirectory() as d:
     a.rec = SimpleNamespace(running=True, error="", stop=lambda: None)
     a.go(7)
     p = a.picker
-    p.toggle_map()
     r.update()
+    assert a.show_globe and p.globe.winfo_ismapped()
+    assert p.map_button.cget("text") == "List"
     assert p.globe.points
     p.q.set("Santiago")
     r.update()
