@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.5.1]
+
+- Replace repeated country actions with a checkbox and a right-click menu.
+- Show single-location countries as city rows and reveal matches during search.
+- Mark favorites with gold stars and use a dash for partially blocked groups.
+
 ## [3.5.0]
 
 - Group cities by country with expandable rows, country search, Block, Open and Only here.

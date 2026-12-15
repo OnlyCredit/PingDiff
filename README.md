@@ -10,7 +10,7 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 
 1. **Open PingDiff.exe** and approve the Windows administrator prompt. The app is unsigned.
 2. **Check Settings.** PingDiff looks for `cod.exe` automatically on first use. If it picked the wrong installation or found nothing, choose **Browse**.
-3. **Choose a country or city.** Click **Only here** beside a country to keep its locations open and stage blocks elsewhere. Or click individual cities to mark them for blocking.
+3. **Choose a country or city.** Right-click a country and choose **Only this country** to keep its locations open and stage blocks elsewhere. Or click individual cities to mark them for blocking.
 4. **Between matches**, stop Live if it is running, then choose **Review & apply** and confirm the changes.
 
 > [!IMPORTANT]
@@ -22,13 +22,11 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 
 ## 🌎 Switch countries
 
-**Collapse all** gives you a short list of countries. Click a country name to reveal its cities. You can also type a country or city in Search. Turn off **By country** to return to a flat list.
+Click a country name to show or hide its cities. A single-location country appears as one city row. Search by country or city to reveal matches. Turn off **By country** if you prefer one flat list.
 
-| Country row | Effect before you apply |
-| --- | --- |
-| **Only here** | Replaces pending choices. Keeps that country's listed locations open and stages blocks for the rest. |
-| **Block** | Marks every location in that country for blocking. Other countries stay as they are. |
-| **Open** | Clears that country's location blocks. Appears when all its cities are marked for blocking. |
+- **Check a country** to block its listed cities. Clear the check to open them. A dash means some locations or ranges are blocked.
+- **Right-click → Only this country** to leave its cities open and stage blocks elsewhere. This replaces pending choices. For a single city, use **Only this server**.
+- **Collapse all** hides grouped cities without changing your selections. Gold stars mark favorites.
 
 Search only changes which rows you see. Country actions cover the whole country. **Block All** and **Unblock All** still cover the entire catalog. These controls cannot force a match or guarantee connectivity.
 

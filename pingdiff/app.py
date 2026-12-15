@@ -254,7 +254,7 @@ class App:
         self.auto_session = False
         self.watch_busy = False
         self.manual_pause = False
-        self.collapsed = set()
+        self.collapsed = None
         self.group_countries = True
         self.last_apply = ""
         self.show_globe = True

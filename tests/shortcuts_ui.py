@@ -37,19 +37,23 @@ with tempfile.TemporaryDirectory() as folder:
     a.go(7)
     p = a.picker
     assert p.visible_cities()[0] == "us-iowa"
-    assert "★" in p.tree.item("us-iowa", "text")
+    assert str(p.row_icon("us-iowa")) in p.tree.item("us-iowa", "image")
     p.stage(p.presets["Iowa only"])
     assert len(p.edits) == len(p.city) - 1 and "us-iowa" not in p.edits
-    with patch("pingdiff.selector.zones.is_quiet",return_value=True):
+    with patch("pingdiff.selector.zones.is_quiet", return_value=True):
         p.clock()
-        for key, state in (("us-iowa","off"),("us-chicago","on")):
-            assert str(a.theme.location_icons[state,True]) in p.tree.item(key,"image")
-    with patch("pingdiff.selector.zones.is_quiet",return_value=False):
+        for key, state in (("us-iowa", "off"), ("us-chicago", "on")):
+            icons = (
+                a.theme.favorite_icons if key == "us-iowa" else a.theme.location_icons
+            )
+            assert str(icons[state, True]) in p.tree.item(key, "image")
+    with patch("pingdiff.selector.zones.is_quiet", return_value=False):
         p.clock()
-        assert str(a.theme.location_icons["off",False]) in p.tree.item("us-iowa","image")
+        assert str(a.theme.favorite_icons["off", False]) in p.tree.item(
+            "us-iowa", "image"
+        )
     assert a.rules == []
     a.connection_check("Iowa")
     r.update()
     assert not errors, errors
     a.close()
-

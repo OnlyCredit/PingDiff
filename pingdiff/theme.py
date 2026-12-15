@@ -111,6 +111,19 @@ def _location_icon(p, kind, night):
     return image
 
 
+def _favorite_icon(base):
+    """Add a small gold star after the checkbox and optional moon."""
+    x = 40 if base.width() > 20 else 20
+    image = tk.PhotoImage(width=x + 16, height=16)
+    image.tk.call(str(image), "copy", str(base))
+    for y, (start, end) in enumerate(((7,8),(7,8),(6,9),(6,9),(5,10),(0,15),(1,14),
+                                       (3,12),(4,11),(4,11),(4,11),(3,12),(3,12),(3,12),(2,13))):
+        for i in range(start,end+1):
+            if y < 11 or abs(2*i-15) >= (y-10)*2:
+                image.put("#ffce63",(x+i,y+1))
+    return image
+
+
 class Theme:
     def __init__(self, root: tk.Tk):
         self.dark = True
@@ -119,6 +132,10 @@ class Theme:
         self.boxes = {k: _box(self.p, k) for k in ("off", "on", "part")}
         self.location_icons = {
             (kind, night): _location_icon(self.p, kind, night)
+            for kind in self.boxes for night in (False, True)
+        }
+        self.favorite_icons = {
+            (kind, night): _favorite_icon(self.location_icons[kind, True] if night else self.boxes[kind])
             for kind in self.boxes for night in (False, True)
         }
         self._check = {k: _box(self.p, k, 22) for k in ("off", "on")}

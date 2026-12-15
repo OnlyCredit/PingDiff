@@ -150,6 +150,11 @@ class Selector:
             self.countries[cc].append(key)
             for ip in self.ips[loc]:
                 self.owners.setdefault(ip, cc if cc in COUNTRIES else "")
+        self.multi = {cc for cc, keys in self.countries.items() if len(keys) > 1}
+        if self.a.collapsed is None:
+            self.a.collapsed = {cc for cc in self.multi if len(self.countries[cc]) > 8}
+        self.search_folds = set()
+        self.last_query = ""
         self.cache = None
         self.scheduled = None
         self.favorites = set(json.loads(self.s.get("pinned", "[]")))
@@ -227,7 +232,7 @@ class Selector:
         self.note.pack(fill="x")
         style = t.Style()
         style.configure(
-            "Simple.Treeview", rowheight=39, font=("Segoe UI", 11), indent=0
+            "Simple.Treeview", rowheight=39, font=("Segoe UI", 11), indent=14
         )
         style.configure(
             "Simple.Treeview.Heading", font=("Segoe UI", 10, "bold"), padding=(10, 8)
@@ -256,7 +261,7 @@ class Selector:
             w.heading(key, text=title, anchor="w")
             w.column(key, width=width, minwidth=70)
         for tag, bg, fg in [
-            ("group", "#282534", "#d6cafa"),
+            ("group", "#20242c", "#dce5ee"),
             ("plain", "#15151b", INK),
             ("stripe", "#1c1c23", INK),
             ("block", "#421922", "#ff9da8"),
@@ -265,6 +270,7 @@ class Selector:
             ("partial", "#392d20", GOLD),
         ]:
             w.tag_configure(tag, foreground=fg, background=bg)
+        w.tag_configure("group", font=("Segoe UI", 10, "bold"))
         scroll = t.Scrollbar(p, command=w.yview)
         scroll.pack(side="right", fill="y")
         w.configure(yscrollcommand=scroll.set)
@@ -283,14 +289,15 @@ class Selector:
     def fold_all(self):
         if self.q.get():
             self.q.set("")
-        if len(self.a.collapsed) == len(self.countries):
+        if self.multi <= self.a.collapsed:
             self.a.collapsed.clear()
         else:
-            self.a.collapsed = set(self.countries)
+            self.a.collapsed = self.multi.copy()
         self.refresh(True)
 
     def fold_one(self, cc):
-        self.a.collapsed.symmetric_difference_update({cc})
+        folds = self.search_folds if self.q.get().strip() else self.a.collapsed
+        folds.symmetric_difference_update({cc})
         self.refresh()
         self.tree.see("@" + cc)
 
@@ -298,12 +305,13 @@ class Selector:
         self.a.group_countries = self.grouped.get()
         self.refresh(True)
 
-    def country(self, cc, only=False):
+    def country(self, cc, only=False, block=None):
         keys = self.countries[cc]
         if only:
             self.stage({k: loc[1] != cc for k, loc in self.city.items()})
         else:
-            block = not all(self.is_blocked(k) for k in keys)
+            if block is None:
+                block = not all(self.is_blocked(k) for k in keys)
             for k in keys:
                 self.edits.pop(k, None)
                 if not self.known or self.current[k] != ("on" if block else "off"):
@@ -334,10 +342,21 @@ class Selector:
         state = self.current[k]
         if k in self.edits:
             state = "on" if self.edits[k] else "off"
-        return self.a.theme.location_icons[state, bool(zones.is_quiet(k))]
+        night = bool(zones.is_quiet(k))
+        if k in self.favorites:
+            return self.a.theme.favorite_icons[state, night]
+        return (
+            self.a.theme.location_icons[state, True]
+            if night
+            else self.a.theme.boxes[state]
+        )
 
     def title(self, k):
-        return "   " + ("★ " if k in self.favorites else "") + self.city[k][0]
+        name, cc = self.city[k]
+        suffix = (
+            f"  ·  {cc}" if self.a.show_globe and cc not in self.multi and cc else ""
+        )
+        return "  " + name + suffix
 
     def pin(self, k):
         self.favorites.symmetric_difference_update({k})
@@ -432,6 +451,33 @@ class Selector:
 
     def context(self, event):
         k = self.tree.identify_row(event.y) if event.num == 3 else self.tree.focus()
+        if k.startswith("@"):
+            cc = k[1:]
+            self.tree.focus(k)
+            self.tree.see(k)
+            menu = self.menu(self.tree)
+            menu.add_command(label=COUNTRIES.get(cc, cc), state="disabled")
+            menu.add_separator()
+            menu.add_command(
+                label="Only this country", command=lambda: self.country(cc, True)
+            )
+            menu.add_command(
+                label="Open all cities", command=lambda: self.country(cc, block=False)
+            )
+            menu.add_command(
+                label="Block all cities", command=lambda: self.country(cc, block=True)
+            )
+            x, y, _, h = self.tree.bbox(k)
+            try:
+                menu.tk_popup(
+                    event.x_root
+                    if event.num == 3
+                    else self.tree.winfo_rootx() + x + 20,
+                    self.tree.winfo_rooty() + y + h,
+                )
+            finally:
+                menu.destroy()
+            return "break"
         if k not in self.city:
             return "break"
         self.tree.focus(k)
@@ -442,10 +488,11 @@ class Selector:
         m.add_command(label=f"{name}   ·   {self.local(k)} local", state="disabled")
         m.add_command(label="Only this server", command=lambda: self.only(k))
         cc = self.city[k][1]
-        m.add_command(
-            label="Only " + COUNTRIES.get(cc, cc),
-            command=lambda: self.country(cc, True),
-        )
+        if cc in self.multi:
+            m.add_command(
+                label="Only " + COUNTRIES.get(cc, cc),
+                command=lambda: self.country(cc, True),
+            )
         m.add_command(
             label="Remove favorite" if k in self.favorites else "★  Add favorite",
             command=lambda: self.pin(k),
@@ -482,6 +529,7 @@ class Selector:
     def toggle_map(self):
         self.a.show_globe = not self.a.show_globe
         self.display_map()
+        self.refresh()
 
     def display_map(self):
         show = self.a.show_globe
@@ -559,10 +607,9 @@ class Selector:
     def click(self, e):
         k = self.tree.identify_row(e.y)
         if k.startswith("@"):
-            column = self.tree.identify_column(e.x)
-            if column == ("#2" if self.a.show_globe else "#5"):
-                self.country(k[1:], True)
-            elif column == ("#1" if self.a.show_globe else "#3"):
+            self.tree.focus_set()
+            self.tree.focus(k)
+            if self.tree.identify_element(e.x, e.y).endswith("image"):
                 self.country(k[1:])
             else:
                 self.fold_one(k[1:])
@@ -578,7 +625,10 @@ class Selector:
     def keyboard(self, e):
         k = self.tree.focus()
         if k.startswith("@"):
-            self.fold_one(k[1:])
+            if e.keysym == "space":
+                self.country(k[1:])
+            else:
+                self.fold_one(k[1:])
         elif k in self.city:
             self.toggle(k)
             self.globe.center(k)
@@ -633,11 +683,12 @@ class Selector:
             self.fast.pack(side="right")
         else:
             self.fast.pack_forget()
-        if self.a.group_countries:
+        if query != self.last_query:
+            self.search_folds.clear()
+            self.last_query = query
+        if self.a.group_countries and not query:
             self.fold.config(
-                text="Expand all"
-                if len(self.a.collapsed) == len(self.countries)
-                else "Collapse all"
+                text="Expand all" if self.multi <= self.a.collapsed else "Collapse all"
             )
             if not self.fold.winfo_manager():
                 self.fold.pack(side="right", padx=4)
@@ -649,7 +700,7 @@ class Selector:
                 if ranked
                 else "No provider replies. Try Test Ping again."
                 if self.a.times
-                else "Click a city to block   •   Right-click for options   •   Moon = 2–7 AM"
+                else "Check to block   •   Right-click for options   •   Moon = 2–7 AM"
             )
         )
         order = [
@@ -676,21 +727,34 @@ class Selector:
             if not match_country and query not in f"{name} {cc} {region}".casefold():
                 continue
             self.filtered.append(k)
-            parent = "@" + cc if self.a.group_countries and match_country else ""
+            parent = (
+                "@" + cc
+                if self.a.group_countries and match_country and cc in self.multi
+                else ""
+            )
             if parent and cc not in shown:
                 shown.add(cc)
                 keys = self.countries[cc]
-                action = (
-                    "Open" if all(self.is_blocked(key) for key in keys) else "Block"
+                blocked = sum(self.is_blocked(key) for key in keys)
+                partial = any(
+                    key not in self.edits and self.current[key] == "part"
+                    for key in keys
                 )
-                expanded = cc not in self.a.collapsed
+                mark = (
+                    "on"
+                    if blocked == len(keys)
+                    else "part"
+                    if blocked or partial
+                    else "off"
+                )
+                expanded = cc not in (self.search_folds if query else self.a.collapsed)
                 w.insert(
                     "",
                     "end",
                     iid=parent,
                     open=expanded,
                     text=f" {country}  ·  {len(keys)}",
-                    values=("", cc, action, "", "Only here"),
+                    image=self.a.theme.boxes[mark],
                     tags=("group",),
                 )
             state = self.current[k]
