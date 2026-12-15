@@ -27,6 +27,11 @@ def geography():
     ]
 
 
+@lru_cache(maxsize=1)
+def sites():
+    return {k: vector(*v) for k, v in PLACES.items()}
+
+
 class Globe(tk.Canvas):
     def __init__(self, picker):
         super().__init__(
@@ -41,7 +46,10 @@ class Globe(tk.Canvas):
         self.origin = None
         self.spin_job = None
         self.bind("<Unmap>", lambda e: self.stop_spin())
-        self.bind("<Configure>", self.draw)
+        self.viewport = self.view = self.overlay = None
+        self.paths = {}
+        self.pending_draw = None
+        self.bind("<Configure>", self.request_draw)
         self.bind("<Button-1>", self.press)
         self.bind("<B1-Motion>", self.drag)
         self.bind("<ButtonRelease-1>", self.release)
@@ -62,6 +70,10 @@ class Globe(tk.Canvas):
     def rotate(self):
         self.spin_job = None
         if not self.winfo_ismapped() or not self.p.a.show_globe:
+            return
+        # Don't redraw a decorative animation behind a game or dialog.
+        if self.focus_displayof() is None or self.grab_current() is not None:
+            self.spin_job = self.after(400, self.rotate)
             return
         self.lon = (self.lon + 0.35 / self.zoom + 180) % 360 - 180
         self.draw()
@@ -92,7 +104,7 @@ class Globe(tk.Canvas):
         self.moved = True
         self.lat = max(-89, min(89, a + (e.y - y) * 0.42 / self.zoom))
         self.lon = b - (e.x - x) * 0.42 / self.zoom
-        self.draw()
+        self.request_draw()
 
     def near(self, e):
         return sorted(
@@ -159,13 +171,22 @@ class Globe(tk.Canvas):
             x, y, text=text, fill="#e3edf9", font=("Segoe UI", 10, "bold"), tags=tag
         )
 
+    def request_draw(self, e=None):
+        if self.pending_draw is None:
+            self.pending_draw = self.after_idle(self.draw)
+
     def draw(self, e=None):
+        if self.pending_draw is not None:
+            self.after_cancel(self.pending_draw)
+            self.pending_draw = None
         if not self.winfo_ismapped() and e is None:
             return
-        self.delete("all")
-        self.points = []
+        self.delete("tip")
         w, h = self.winfo_width(), self.winfo_height()
         if min(w, h) < 80:
+            self.points = []
+            self.viewport = None
+            self.delete("all")
             return
         cx, cy = w / 2, h / 2
         r = max(12, min(cx - 15, cy - 44)) * self.zoom
@@ -178,45 +199,113 @@ class Globe(tk.Canvas):
                 return None
             return cx + r * (x * cb - z * sb), cy - r * (y * ca - depth * sa)
 
-        for d, color in [(7, "#152133"), (3, "#21374c"), (0, "#102239")]:
-            self.create_oval(
-                cx - r - d,
-                cy - r - d,
-                cx + r + d,
-                cy + r + d,
-                fill=color,
-                outline="#3e5e78" if d == 0 else "",
-            )
-        for color, line in geography():
-            path = []
-            for v in line:
-                pt = project(*v)
-                if pt:
-                    path.extend(pt)
-                elif path:
-                    if len(path) > 2:
-                        self.create_line(*path, fill=color)
-                    path = []
-            if len(path) > 2:
-                self.create_line(*path, fill=color)
+        viewport = (w, h, r)
+        if self.viewport != viewport:
+            old = self.viewport
+            self.viewport = viewport
+            self.overlay = None
+            self.delete("overlay")
+            if old is None:
+                self.view = None
+                self.paths.clear()
+                self.delete("all")
+                self.disks = []
+                for d, color in [(7, "#152133"), (3, "#21374c"), (0, "#102239")]:
+                    self.disks.append(
+                        (
+                            d,
+                            self.create_oval(
+                                cx - r - d,
+                                cy - r - d,
+                                cx + r + d,
+                                cy + r + d,
+                                fill=color,
+                                outline="#3e5e78" if d == 0 else "",
+                            ),
+                        )
+                    )
+            else:
+                for d, item in self.disks:
+                    self.coords(item, cx - r - d, cy - r - d, cx + r + d, cy + r + d)
+                # At the same viewing angle all projected points move by
+                # the same translation and scale. Let Tk transform them in bulk.
+                if self.view == (old, self.lat, self.lon):
+                    ow, oh, oradius = old
+                    if oradius != r:
+                        self.scale("coast", ow / 2, oh / 2, r / oradius, r / oradius)
+                    self.move("coast", cx - ow / 2, cy - oh / 2)
+                    self.view = (viewport, self.lat, self.lon)
+
+        # Keep projected outlines during list changes. During rotation, update
+        # existing canvas lines and avoid building tuples for every vertex.
+        view = (viewport, self.lat, self.lon)
+        if view != self.view:
+            self.view = view
+            self.overlay = None
+            self.delete("overlay")
+            counts = {}
+
+            def stroke(color, path):
+                n = counts.get(color, 0)
+                pool = self.paths.setdefault(color, [])
+                if n == len(pool):
+                    pool.append(self.create_line(*path, fill=color, tags="coast"))
+                else:
+                    self.coords(pool[n], *path)
+                counts[color] = n + 1
+
+            rc, rs, ra, rb = r * cb, r * sb, r * ca, r * sa
+            for color, line in geography():
+                path = []
+                for x, y, z in line:
+                    depth = x * sb + z * cb
+                    if depth * ca + y * sa >= 0:
+                        path.append(cx + x * rc - z * rs)
+                        path.append(cy - y * ra + depth * rb)
+                    elif path:
+                        if len(path) > 2:
+                            stroke(color, path)
+                        path = []
+                if len(path) > 2:
+                    stroke(color, path)
+            for color, pool in self.paths.items():
+                while len(pool) > counts.get(color, 0):
+                    self.delete(pool.pop())
+
+        markers = []
         for k in self.p.visible_cities():
-            if k not in PLACES:
+            if k not in sites():
                 continue
-            pt = project(*vector(*PLACES[k]))
+            pt = project(*sites()[k])
             if not pt:
                 continue
             x, y = pt
             if not (0 < x < w and 34 < y < h - 36):
                 continue
+            markers.append((x, y, k, self.p.tree.set(k, "status")))
+        overlay = (markers, self.live, self.selected)
+        if self.overlay == overlay:
+            return
+        self.overlay = overlay
+        self.delete("overlay")
+        self.points = []
+        for x, y, k, status in markers:
             self.points.append((x, y, k))
-            status = self.p.tree.set(k, "status")
             color = {
                 "Blocked": "#ff5365",
                 "Will block": "#ff5365",
                 "Partly blocked": "#ffbd60",
                 "Unknown": "#c1d6ed",
             }.get(status, "#55e6b2")
-            self.create_oval(x - 4, y - 4, x + 4, y + 4, fill=color, outline="#0a1420")
+            self.create_oval(
+                x - 4,
+                y - 4,
+                x + 4,
+                y + 4,
+                fill=color,
+                outline="#0a1420",
+                tags="overlay",
+            )
         for x, y, k in self.points:
             if k == self.live or k == self.selected:
                 self.create_oval(
@@ -226,6 +315,7 @@ class Globe(tk.Canvas):
                     y + 9,
                     outline="#ffca5b" if k == self.live else "white",
                     width=2,
+                    tags="overlay",
                 )
         k = self.live or self.selected
         self.caption(
@@ -233,13 +323,16 @@ class Globe(tk.Canvas):
             if k
             else "Server locations",
             20,
-            "title",
+            ("title", "overlay"),
         )
-        self.create_rectangle(0, h - 35, w, h, fill="#10151f", outline="")
+        self.create_rectangle(
+            0, h - 35, w, h, fill="#10151f", outline="", tags="overlay"
+        )
         self.create_text(
             cx,
             h - 18,
             text="Drag to rotate   ·   Scroll to zoom   ·   Right-click to reset",
             fill="#a4b4c9",
             font=("Segoe UI", 9),
+            tags="overlay",
         )

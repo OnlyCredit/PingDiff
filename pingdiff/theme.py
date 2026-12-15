@@ -98,147 +98,26 @@ def dark_title_bar(win: tk.Misc, dark: bool) -> None:
         pass
 
 
-def _box(p: dict, kind: str, width: int = 16) -> tk.PhotoImage:
-    """A 16x16 check box image: 'off', 'on' or 'part'. Extra width is empty space on the right."""
-    size = 16
-    img = tk.PhotoImage(width=width, height=size)
-    fill = p["accent"] if kind != "off" else p["field"]
-    border = p["accent"] if kind != "off" else p["muted"]
-    img.put(fill, to=(2, 2, 14, 14))
-    for i in range(2, 14):  # border
-        for x, y in ((i, 2), (i, 13), (2, i), (13, i)):
-            img.put(border, (x, y))
-    mark = p["on_accent"]
-    if kind == "on":
-        for x, y in (
-            (5, 8),
-            (6, 9),
-            (7, 10),
-            (8, 9),
-            (9, 8),
-            (10, 7),
-            (11, 6),
-            (5, 7),
-            (6, 8),
-            (7, 9),
-            (8, 8),
-            (9, 7),
-            (10, 6),
-            (11, 5),
-        ):
-            img.put(mark, (x, y))
-    elif kind == "part":
-        img.put(mark, to=(5, 7, 11, 9))
-    return img
-
-
-def _location_icon(p, kind, night):
-    """Draw one cached 16px crescent beside the checkbox. Keep all labels aligned."""
-    image = _box(p, kind, 37)
-    if not night:
-        return image
-
-    def inside(x, y):
-        outer = (x - 7.7) ** 2 + (y - 8.3) ** 2 <= 7.1**2
-        cutout = (x - 10.7) ** 2 + (y - 5.4) ** 2 < 6.2**2
-        star = (abs(x - 11.8) / 2.7) ** 0.65 + (abs(y - 4.6) / 3.4) ** 0.65 <= 1
-        return (outer and not cutout) or star
-
-    # Smooth edges on the dark row backgrounds without requiring an emoji font.
-    offsets = tuple((i + 0.5) / 6 for i in range(6))
-    for y in range(16):
-        for x in range(16):
-            coverage = (
-                sum(inside(x + dx, y + dy) for dx in offsets for dy in offsets) / 36
-            )
-            if coverage:
-                gold = (255, 238 - y * 3, 167 - y * 6)
-                rgb = tuple(round(29 + (channel - 29) * coverage) for channel in gold)
-                image.put("#%02x%02x%02x" % rgb, (21 + x, y))
-    return image
-
-
-def _favorite_icon(base):
-    """Add a small gold star after the checkbox and optional moon."""
-    x = 40 if base.width() > 20 else 20
-    image = tk.PhotoImage(width=x + 16, height=16)
-    image.tk.call(str(image), "copy", str(base))
-    for y, (start, end) in enumerate(
-        (
-            (7, 8),
-            (7, 8),
-            (6, 9),
-            (6, 9),
-            (5, 10),
-            (0, 15),
-            (1, 14),
-            (3, 12),
-            (4, 11),
-            (4, 11),
-            (4, 11),
-            (3, 12),
-            (3, 12),
-            (3, 12),
-            (2, 13),
-        )
-    ):
-        for i in range(start, end + 1):
-            if y < 11 or abs(2 * i - 15) >= (y - 10) * 2:
-                image.put("#ffce63", (x + i, y + 1))
-    return image
-
-
 class Theme:
     def __init__(self, root: tk.Tk):
         self.dark = True
         self.p = DARK if self.dark else LIGHT
         self.root = root
-        self.boxes = {k: _box(self.p, k) for k in ("off", "on", "part")}
-        self.location_icons = {
-            (kind, night): _location_icon(self.p, kind, night)
-            for kind in self.boxes
-            for night in (False, True)
-        }
-        self.favorite_icons = {
-            (kind, night): _favorite_icon(
-                self.location_icons[kind, True] if night else self.boxes[kind]
-            )
-            for kind in self.boxes
-            for night in (False, True)
-        }
-        self._check = {k: _box(self.p, k, 22) for k in ("off", "on")}
         from .art import ART
 
         self.art = {key: tk.PhotoImage(data=data) for key, data in ART.items()}
-        self.boxes = {state: self.art[state] for state in self.boxes}
-        for state, box in self.boxes.items():
-            for night in (False, True):
-                row = tk.PhotoImage(width=44, height=20)
-                row.tk.call(str(row), "copy", str(box))
-                if night:
-                    old = self.location_icons[state, True]
-                    row.tk.call(
-                        str(row), "copy", str(old), "-from", 21, 0, 37, 16, "-to", 26, 2
-                    )
-                self.location_icons[state, night] = row
-                x = 47 if night else 26
-                favorite = tk.PhotoImage(width=x + 16, height=20)
-                favorite.tk.call(str(favorite), "copy", str(row if night else box))
-                star = self.favorite_icons[state, night]
-                favorite.tk.call(
-                    str(favorite),
-                    "copy",
-                    str(star),
-                    "-from",
-                    star.width() - 16,
-                    0,
-                    star.width(),
-                    16,
-                    "-to",
-                    x,
-                    2,
-                )
-                self.favorite_icons[state, night] = favorite
+        self.boxes = {k: self.art[k] for k in ("on", "off", "part")}
+        self._check = {k: self.art["check_" + k] for k in ("on", "off")}
+
+        def icons(prefix):
+            return {
+                (k, night): self.art[f"{prefix}_{k}_{night}"]
+                for k in self.boxes
+                for night in (True, False)
+            }
+
+        self.location_icons = icons("location")
+        self.favorite_icons = icons("favorite")
         self._style()
         self.window(root)
         ico = icon_path()
@@ -504,7 +383,15 @@ class Theme:
                 ("focus", art["focus"]),
             ]
             s.element_create(
-                element, "image", art[base], *states, border=9, padding=0, sticky="nswe"
+                element,
+                "image",
+                art[base],
+                *states,
+                border=9,
+                width=1,
+                height=1,
+                padding=0,
+                sticky="nswe",
             )
             prefix = "Checkbutton" if chip else "Button"
             s.layout(
@@ -552,6 +439,8 @@ class Theme:
             art["field"],
             ("focus", art["focus"]),
             border=9,
+            width=1,
+            height=1,
             padding=0,
             sticky="nswe",
         )

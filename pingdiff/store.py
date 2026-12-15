@@ -168,6 +168,26 @@ class Store:
             self.sync(cached)
         self.index = None
 
+    def catalog_revision(self):
+        """Invalidate address caches on catalog changes, not preferences or ping results."""
+        if not getattr(self, "_catalog_watched", False):
+            # TEMP only: never install triggers into the user's persistent profile.
+            with self.db:
+                self.db.execute(
+                    "create temp table catalog_revision (n integer not null)"
+                )
+                self.db.execute("insert into catalog_revision values (0)")
+                for action in ("insert", "update", "delete"):
+                    self.db.execute(
+                        f"create temp trigger revision_{action} after {action} on main.catalog "
+                        "begin update catalog_revision set n=n+1; end"
+                    )
+            self._catalog_watched = True
+        return (
+            self.rows("select n from catalog_revision")[0][0],
+            self.rows("pragma data_version")[0][0],
+        )
+
     def rows(self, sql, *args):
         return self.db.execute(sql, args).fetchall()
 
@@ -292,31 +312,67 @@ class Store:
 
     def find(self, ip):
         if self.index is None:
-            self.index = {}
+            # Index only prefix lengths that actually exist, longest first.
+            tables = {4: {}, 6: {}}
             for addr, city, src in self.rows(
                 "select address,city,source from catalog where status!='Observed'"
             ):
                 if addr in HOSTS:
                     continue
-                n = ipaddress.ip_network(addr, False)
-                self.index.setdefault(n, set()).add((city + " " + src).strip())
-        a = ipaddress.ip_address(ip)
-        for prefix in range(a.max_prefixlen, -1, -1):
-            m = self.index.get(ipaddress.ip_network((a, prefix), False))
-            if m:
-                return ", ".join(sorted(m))
+                try:
+                    network = ipaddress.ip_network(addr, False)
+                except ValueError:
+                    continue
+                mask = int(network.netmask)
+                labels = tables[network.version].setdefault(mask, {})
+                labels.setdefault(int(network.network_address), set()).add(
+                    (city + " " + src).strip()
+                )
+            self.index = {
+                version: tuple(sorted(table.items(), reverse=True))
+                for version, table in tables.items()
+            }
+        address = ipaddress.ip_address(ip)
+        value = int(address)
+        for mask, labels in self.index[address.version]:
+            match = labels.get(value & mask)
+            if match:
+                return ", ".join(sorted(match))
         return ""
 
     def event(self, values):
+        self.record_events([values])
+
+    def record_events(self, rows):
+        """Persist one recorded batch atomically on its own thread's connection."""
         from contextlib import closing
 
+        if not rows:
+            return
+        unique = dict.fromkeys(row[1] for row in rows)
         with closing(sqlite3.connect(self.path / "studio.db", timeout=10)) as db, db:
-            db.execute("insert into events values(?,?,?,?,?,?,?,?)", values)
-            ip = values[1]
-            db.execute(
+            db.executemany("insert into events values(?,?,?,?,?,?,?,?)", rows)
+            db.executemany(
                 "insert or ignore into catalog(address,city,country,region,provider,source,status,origin) values(?,'','','','','Windows log','Observed',?)",
-                (ip, "event:" + ip),
+                ((ip, "event:" + ip) for ip in unique),
             )
+
+    def connection_rows(self, query="", before=None, limit=None):
+        # Page by row ID so newly recorded events cannot shift older pages.
+        select = "rowid,*" if limit is not None else "*"
+        sql = f"select {select} from events where 1"
+        args = []
+        if before is not None:
+            sql += " and rowid<?"
+            args.append(before)
+        if query:
+            sql += " and instr(lower(stamp||address||port||protocol||result||program||location||role),lower(?))"
+            args.append(query)
+        sql += " order by rowid desc"
+        if limit is not None:
+            sql += " limit ?"
+            args.append(limit)
+        return self.rows(sql, *args)
 
     def latest_game(self, start):
         rows = self.rows(

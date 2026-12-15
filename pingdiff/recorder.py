@@ -112,7 +112,40 @@ def read_flags():
         ) from exc
 
 
+def _claim():
+    # Handle lifetime, not thread ownership: Stop Live runs on a worker.
+    import win32event, win32api
+    handle=win32event.CreateMutex(None,False,r"Global\OnlyCredit.PingDiff.Live.v1")
+    if win32api.GetLastError()==183:
+        handle.Close()
+        raise RuntimeError("Live is running in another PingDiff window. Stop it there first.")
+    return handle
+
+
+def _legacy_check():
+    # Older builds have no mutex. Ignore our own one-file launcher and worker.
+    import sys
+    result=_run(["tasklist","/FI","IMAGENAME eq PingDiff.exe","/FO","CSV","/NH"],timeout=6)
+    if result.returncode:
+        raise RuntimeError("Could not check for another PingDiff window. Close older copies and retry.")
+    own={os.getpid()}
+    if getattr(sys,"frozen",False):
+        own.add(os.getppid())
+    for row in csv.reader(result.stdout.splitlines()):
+        if row and row[0].lower()=="pingdiff.exe" and int(row[1]) not in own:
+            raise RuntimeError("Close other PingDiff copies before recovering Live.")
+
+
 def restore_stale(data_dir: str) -> bool:
+    handle=_claim()
+    try:
+        _legacy_check()
+        return _restore_saved(data_dir)
+    finally:
+        handle.Close()
+
+
+def _restore_saved(data_dir: str) -> bool:
     """Restores the audit policy if an old recording did not stop correctly."""
     backup = os.path.join(data_dir, "connection-audit.txt")
     if not os.path.exists(backup):
@@ -198,6 +231,7 @@ class Recorder:
         self._last = 0
         self.started = None
         self.owns_backup = False
+        self._session = None
         self.path = ""
 
     # ---- audit policy ----
@@ -205,6 +239,19 @@ class Recorder:
         os.makedirs(self.data_dir, exist_ok=True)
         backup = os.path.join(self.data_dir, "connection-audit.txt")
         flags = read_flags()
+        if os.path.exists(backup):
+            _legacy_check()
+            with open(backup) as f:
+                saved=f.read().strip()
+            if saved not in ("0","1","2","3"):
+                raise ValueError("Invalid saved audit settings. Live stayed off.")
+            if flags==3:
+                # Reuse the original backup until Stop Live, with no policy toggle.
+                self.owns_backup=True
+                return
+            if flags!=int(saved):
+                raise RuntimeError("Windows audit settings changed since the interruption. Review Settings before restoring.")
+            os.remove(backup)
         if flags == 3:
             return
         with open(backup, "x") as f:
@@ -227,7 +274,7 @@ class Recorder:
 
     def _restore_audit(self) -> None:
         if self.owns_backup:
-            restore_stale(self.data_dir)
+            _restore_saved(self.data_dir)
             self.owns_backup = False
 
     # ---- event log ----
@@ -258,9 +305,7 @@ class Recorder:
                 raise RuntimeError(r.stderr.strip() or "wevtutil failed")
             evs = parse_events(r.stdout)
             with self._lock:
-                for e in evs:
-                    self._add(e)
-                    self._last = max(self._last, e["record"])
+                self._ingest(evs)
             if len(evs) < 5000:
                 return
 
@@ -270,7 +315,27 @@ class Recorder:
             return True
         return bool(self.folder_hint) and self.folder_hint in app
 
-    def _add(self, e: dict) -> None:
+    def _ingest(self, events):
+        """Advance the cursor and counters only after the entire batch commits."""
+        before = {}
+        batch = [] if hasattr(self.lookup, "record_events") else None
+        latest = self._last
+        try:
+            for event in events:
+                latest = max(latest, event["record"])
+                self._add(event, batch, before)
+            if batch:
+                self.lookup.record_events(batch)
+        except Exception:
+            for key, old in before.items():
+                if old is None:
+                    self.servers.pop(key, None)
+                else:
+                    self.servers[key] = old
+            raise
+        self._last = latest
+
+    def _add(self, e: dict, batch=None, before=None) -> None:
         if not self._matches(e.get("Application", "")):
             return
         side = "Source" if e.get("Direction") == "%%14592" else "Dest"
@@ -283,6 +348,8 @@ class Recorder:
         key = (ip, proto)
         now = datetime.now().strftime("%H:%M:%S")
         s = self.servers.get(key)
+        if before is not None and key not in before:
+            before[key] = dict(s, ports=s["ports"].copy()) if s is not None else None
         if s is None:
             s = self.servers[key] = {
                 "ip": ip,
@@ -305,7 +372,8 @@ class Recorder:
                 if e.get("stamp")
                 else datetime.now().isoformat(" ", timespec="seconds")
             )
-            self.lookup.event(
+            write = self.lookup.event if batch is None else batch.append
+            write(
                 (
                     stamp,
                     ip,
@@ -326,6 +394,18 @@ class Recorder:
 
     # ---- control ----
     def start(self) -> None:
+        self._session=_claim()
+        try:
+            self._start()
+        except BaseException:
+            try:
+                self._restore_audit()
+            finally:
+                self._session.Close()
+                self._session=None
+            raise
+
+    def _start(self) -> None:
         self._last = self._latest_record()
         self._enable_audit()
         with self._lock:
@@ -373,6 +453,9 @@ class Recorder:
             pass
         self._restore_audit()
         self.save()
+        if self._session is not None:
+            self._session.Close()
+            self._session=None
         return self.path
 
     @property

@@ -128,7 +128,7 @@ class Selector:
         self.current = {}
         self.regions = dict(regions.REGIONS)
         # Account for both our own writes and updates from other connections.
-        revision = (self.s.db.total_changes, self.s.rows("pragma data_version")[0][0])
+        revision = self.s.catalog_revision()
         cached = getattr(app, "location_catalog", None)
         if not cached or cached[0] != revision:
             self.load_catalog()
@@ -155,6 +155,17 @@ class Selector:
             self.a.collapsed = {cc for cc in self.multi if len(self.countries[cc]) > 8}
         self.search_folds = set()
         self.last_query = ""
+        self.time_labels = {}
+        self.quiet_flags = {}
+        # The catalog is immutable for the lifetime of this page.
+        self.entries = [
+            (k, self.regions[reg]) for reg, keys in self.groups.items() for k in keys
+        ]
+        self.search_text = {}
+        for k, region in self.entries:
+            name, cc = self.city[k]
+            label = COUNTRIES.get(cc, cc or "Other")
+            self.search_text[k] = f"{name} {cc} {region} {label}".casefold()
         self.cache = None
         self.scheduled = None
         self.favorites = set(json.loads(self.s.get("pinned", "[]")))
@@ -199,7 +210,9 @@ class Selector:
         self.starred = tk.BooleanVar()
         self.clearing = False
         art = self.a.theme.art
-        entry = t.Entry(f, textvariable=self.q, width=12, style="Find.TEntry")
+        entry = self.search_entry = t.Entry(
+            f, textvariable=self.q, width=12, style="Find.TEntry"
+        )
         entry.pack(side="left", ipady=5)
         hint = tk.Label(
             entry,
@@ -318,6 +331,8 @@ class Selector:
             button.pack(side="right", padx=(7, 0), ipady=4)
             if title == "Presets":
                 self.preset_button = button
+            else:
+                self.ping_button = button
         self.map_button = t.Button(
             self.a.page_header,
             text="Globe",
@@ -327,14 +342,15 @@ class Selector:
             command=self.toggle_map,
         )
         self.map_button.pack(side="right", ipady=3)
-        t.Button(
+        self.live_button = t.Button(
             self.a.page_header,
             text="Stop Live" if self.a.rec else "Start Live",
             image=art["live"],
             compound="left",
             cursor="hand2",
             command=self.a.toggle,
-        ).pack(side="right", ipady=3, padx=8)
+        )
+        self.live_button.pack(side="right", ipady=3, padx=8)
         self.info = t.Frame(p)
         self.info.pack(fill="x", pady=(0, 8))
         self.clear_button = t.Button(
@@ -345,8 +361,8 @@ class Selector:
         self.best.pack(side="left")
         self.fast = t.Button(self.info, text="Keep fastest 3", command=self.prefer)
         self.globe = Globe(self)
+        self.live = self.a.ind
         if self.a.rec:
-            self.live = self.a.ind
             self.update_live()
         footer = tk.Frame(p, bg="#171a20", padx=14, pady=11)
         footer.pack(side="bottom", fill="x", pady=(10, 0))
@@ -354,8 +370,13 @@ class Selector:
             footer, text="Review & apply", command=self.apply, style="Accent.TButton"
         )
         self.apply_btn.pack(side="right", ipady=5)
-        self.reset_btn = t.Button(footer, text="Undo changes", command=self.reset)
+        self.reset_btn = t.Button(footer, text="Reset", command=self.reset)
         self.reset_btn.pack(side="right", ipady=5, padx=10)
+        self.redo_btn = t.Button(
+            footer, text="Redo", command=lambda: self.history(True)
+        )
+        self.undo_btn = t.Button(footer, text="Undo", command=self.history)
+        self.undo_btn.pack(side="right", ipady=5, padx=(5, 0))
         self.copy_error = t.Button(
             footer, text="Copy error", command=self.a.copy_rule_error
         )
@@ -364,6 +385,7 @@ class Selector:
             footer, bg="#171a20", fg=INK, font=("Segoe UI Semibold", 11), anchor="w"
         )
         self.summary.pack(fill="x")
+        self.summary.bind("<Button-1>", self.show_pending)
         self.note = tk.Label(
             footer, bg="#171a20", fg=MUTE, font=("Segoe UI", 9), anchor="w"
         )
@@ -392,6 +414,7 @@ class Selector:
             cursor="hand2",
             height=5,
         )
+        self.headings = {}
         for key, title, width in [
             ("#0", "Server location", 222),
             ("region", "Region", 115),
@@ -400,6 +423,7 @@ class Selector:
             ("time", "Local time", 110),
             ("status", "Status", 134),
         ]:
+            self.headings[key] = title.upper()
             w.heading(key, text=title.upper(), anchor="w")
             w.column(key, width=width, minwidth=70)
         for tag, bg, fg in [
@@ -422,6 +446,14 @@ class Selector:
         w.bind("<Shift-F10>", self.context)
         w.bind("<space>", self.keyboard)
         w.bind("<Return>", self.keyboard)
+        if self.a.server_filters:
+            for v, value in zip(
+                (self.q, self.country_filter, self.mode, self.starred, self.night),
+                self.a.server_filters,
+            ):
+                v.set(value)
+            if self.country_filter.get() not in ("All countries", *names):
+                self.country_filter.set("All countries")
         self.display_map()
         for var in (self.q, self.country_filter, self.mode):
             var.trace_add("write", self.filter_changed)
@@ -456,9 +488,9 @@ class Selector:
             return False
         if starred and k not in self.favorites:
             return False
-        if query and query not in f"{name} {cc} {region} {label}".casefold():
+        if query and query not in self.search_text[k]:
             return False
-        if night and not zones.is_quiet(k):
+        if night and not self.is_night(k):
             return False
         if mode == "All servers":
             return True
@@ -490,7 +522,11 @@ class Selector:
     def fold_one(self, cc):
         folds = self.search_folds if self.q.get().strip() else self.a.collapsed
         folds.symmetric_difference_update({cc})
-        self.refresh()
+        self.tree.item("@" + cc, open=cc not in folds)
+        if not self.q.get().strip():
+            self.fold.config(
+                text="Expand all" if self.multi <= folds else "Collapse all"
+            )
         self.tree.see("@" + cc)
 
     def grouping(self):
@@ -525,6 +561,8 @@ class Selector:
         return self.edits.get(k, self.current[k] == "on")
 
     def clock(self):
+        self.time_labels.clear()
+        self.quiet_flags.clear()
         if self.night.get():
             self.refresh()
             return
@@ -537,7 +575,7 @@ class Selector:
         state = self.current[k]
         if k in self.edits:
             state = "on" if self.edits[k] else "off"
-        night = bool(zones.is_quiet(k))
+        night = self.is_night(k)
         if k in self.favorites:
             return self.a.theme.favorite_icons[state, night]
         return (
@@ -715,15 +753,23 @@ class Selector:
             m.destroy()
         return "break"
 
+    def is_night(self, k):
+        if k not in self.quiet_flags:
+            self.quiet_flags[k] = bool(zones.is_quiet(k))
+        return self.quiet_flags[k]
+
     def local(self, k):
+        if k in self.time_labels:
+            return self.time_labels[k]
         stamp = zones.local_time(k)
-        return stamp.strftime("%I:%M %p").lstrip("0") if stamp else "—"
+        self.time_labels[k] = stamp.strftime("%I:%M %p").lstrip("0") if stamp else "—"
+        return self.time_labels[k]
 
     def toggle_map(self):
         self.a.show_globe = not self.a.show_globe
         self.display_map()
         self.refresh(self.country_filter.get() != "All countries")
-        if self.a.show_globe:
+        if self.a.show_globe and self.s.get("motion", "1") == "1":
             self.globe.start_spin()
 
     def display_map(self):
@@ -807,10 +853,50 @@ class Selector:
             self.edits.pop(k, None)
             if not self.known or self.current[k] != ("on" if want else "off"):
                 self.edits[k] = want
-        self.q.set("")
         self.refresh(True)
 
+    def sort_column(self, key):
+        if key not in ("#0", "country", "time", "ping"):
+            return
+        current, desc = self.a.server_sort
+        self.a.server_sort = (
+            (key, False) if current != key else (None, False) if desc else (key, True)
+        )
+        self.refresh(True)
+
+    def ordered(self, order):
+        key, reverse = self.a.server_sort
+        for col, title in self.headings.items():
+            suffix = ("  ▼" if reverse else "  ▲") if col == key else ""
+            label = title + suffix
+            if self.tree.heading(col, "text") != label:
+                self.tree.heading(col, text=label)
+        if key is None:
+            return
+
+        def value(pair):
+            k = pair[0]
+            name, cc = self.city[k]
+            if key == "#0":
+                return name.casefold()
+            if key == "country":
+                return COUNTRIES.get(cc, cc).casefold()
+            if key == "time":
+                local = zones.local_time(k)
+                return local.hour * 60 + local.minute if local else None
+            return self.a.times.get(name)
+
+        values = {pair: value(pair) for pair in order}
+        present = [pair for pair in order if values[pair] is not None]
+        missing = [pair for pair in order if values[pair] is None]
+        order[:] = sorted(present, key=values.get, reverse=reverse) + missing
+
     def click(self, e):
+        if self.tree.identify_region(e.x, e.y) == "heading":
+            col = self.tree.identify_column(e.x)
+            if col:
+                self.sort_column("#0" if col == "#0" else self.tree.column(col, "id"))
+            return "break"
         k = self.tree.identify_row(e.y)
         if k.startswith("@"):
             self.tree.focus_set()
@@ -840,24 +926,66 @@ class Selector:
             self.globe.center(k)
         return "break"
 
+    def row_state(self, k):
+        state = self.current[k]
+        tag = self.base_tags[k]
+        status = "Open" if self.known else "Unknown"
+        if k in self.edits:
+            state, tag, status = (
+                ("on", "block", "Will block")
+                if self.edits[k]
+                else ("off", "clear", "Will unblock")
+            )
+        elif state == "on":
+            tag, status = "blocked", "Blocked"
+        elif state == "part":
+            tag, status = "partial", "Partly blocked"
+        return tag, status
+
     def toggle(self, k):
         if k in self.edits:
             del self.edits[k]
         else:
             self.edits[k] = self.current[k] != "on"
-        self.refresh()
+        if (
+            self.mode.get() == "Pending"
+            or k not in self.base_tags
+            or self.tree.parent(k)
+        ):
+            self.refresh()
+            return
+        tag, status = self.row_state(k)
+        self.tree.item(k, image=self.row_icon(k), tags=(tag,))
+        self.tree.set(k, "status", status)
+        self.update_footer(len(self.filtered))
+        if self.a.show_globe:
+            self.globe.request_draw()
 
     def bulk(self, block):
-        self.clear_filters()
         self.edits.clear()
         for key in self.city:
             if self.current[key] != ("on" if block else "off"):
                 self.edits[key] = block
-        self.refresh(True)
+        self.clear_filters()
         if not block and not self.known:
             self.note.config(
                 text="Pending blocks cleared. Active rules could not be verified."
             )
+
+    def history(self, redo=False):
+        app = self.a
+        source, target = (
+            (app.redo_steps, app.undo_steps)
+            if redo
+            else (app.undo_steps, app.redo_steps)
+        )
+        if not source or app.writing:
+            return
+        target.append(self.edits.copy())
+        self.edits.clear()
+        self.edits.update(source.pop())
+        app.draft_snapshot = self.edits.copy()
+        self.refresh()
 
     def reset(self):
         self.edits.clear()
@@ -881,6 +1009,7 @@ class Selector:
         w = self.tree
         pos = w.yview()[0]
         focus = w.focus()
+        self.base_tags = {}
         w.delete(*w.get_children())
         query = self.q.get().strip().casefold()
         count = 0
@@ -895,14 +1024,14 @@ class Selector:
             and not starred
         )
         self.active_filters = not simple or bool(query)
-        order = [
-            (k, self.regions[reg])
-            for reg, keys in self.groups.items()
-            for k in keys
-            if self.matches(
-                k, self.regions[reg], query, country_name, mode, night, starred
-            )
-        ]
+        if simple and not query:
+            order = self.entries.copy()
+        else:
+            order = [
+                (k, region)
+                for k, region in self.entries
+                if self.matches(k, region, query, country_name, mode, night, starred)
+            ]
         self.match_keys = {k for k, _ in order}
         for block, btn in self.actions.items():
             title = (
@@ -916,7 +1045,7 @@ class Selector:
         else:
             self.clear_button.pack_forget()
         ranked = self.ranked()
-        if len(ranked) > 3:
+        if len(ranked) > 3 and not self.a.ping_run:
             self.fast.pack(side="right")
         else:
             self.fast.pack_forget()
@@ -931,13 +1060,20 @@ class Selector:
                 self.fold.pack(side="right", padx=4)
         else:
             self.fold.pack_forget()
-        if self.a.times or self.a.group_countries or self.active_filters:
+        if (
+            self.a.ping_run
+            or self.a.times
+            or self.a.group_countries
+            or self.active_filters
+        ):
             self.info.pack(fill="x", pady=(0, 8), before=self.scroll)
         else:
             self.info.pack_forget()
         self.best.config(
             text=(
-                f"Lowest test ping   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms"
+                "Testing ping… Results appear as locations reply."
+                if self.a.ping_run
+                else f"Lowest test ping   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms"
                 if ranked
                 else "No ping results for this view"
                 if self.active_filters and self.a.times
@@ -957,6 +1093,7 @@ class Selector:
                 self.city[x[0]][0],
             )
         )
+        self.ordered(order)
         if self.a.group_countries:
             grouped = defaultdict(list)
             for key, reg in order:
@@ -965,8 +1102,6 @@ class Selector:
         shown = set()
         self.filtered = []
         for k, region in order:
-            if self.starred.get() and k not in self.favorites:
-                continue
             name, cc = self.city[k]
             country = COUNTRIES.get(cc, cc or "Other")
             match_country = query in country.casefold() or query == cc.casefold()
@@ -1005,19 +1140,8 @@ class Selector:
                     image=self.a.theme.boxes[mark],
                     tags=("group",),
                 )
-            state = self.current[k]
-            tag = "stripe" if count % 2 else "plain"
-            status = "Open" if self.known else "Unknown"
-            if k in self.edits:
-                state, tag, status = (
-                    ("on", "block", "Will block")
-                    if self.edits[k]
-                    else ("off", "clear", "Will unblock")
-                )
-            elif state == "on":
-                tag, status = "blocked", "Blocked"
-            elif state == "part":
-                tag, status = "partial", "Partly blocked"
+            self.base_tags[k] = "stripe" if count % 2 else "plain"
+            tag, status = self.row_state(k)
             timing = self.a.times.get(name)
             ping = (
                 f"{timing:.1f} ms"
@@ -1061,7 +1185,42 @@ class Selector:
                 self.globe.center(keys[0])
             else:
                 self.globe.draw()
+        self.update_footer(count)
+
+    def show_pending(self, event=None):
+        if not self.edits:
+            return
+        self.clearing = True
+        self.starred.set(False)
+        self.night.set(False)
+        self.country_filter.set("All countries")
+        self.q.set("")
+        self.mode.set("Pending")
+        self.clearing = False
+        self.refresh(True)
+
+    def update_footer(self, count):
+        app = self.a
+        if app.draft_snapshot != self.edits:
+            app.undo_steps.append(app.draft_snapshot)
+            del app.undo_steps[:-40]
+            app.redo_steps.clear()
+            app.draft_snapshot = self.edits.copy()
+        self.undo_btn.configure(
+            state="normal" if app.undo_steps and not app.writing else "disabled"
+        )
+        if app.redo_steps and not app.writing:
+            if not self.redo_btn.winfo_manager():
+                self.redo_btn.pack(
+                    side="right", before=self.undo_btn, ipady=5, padx=(5, 0)
+                )
+        else:
+            self.redo_btn.pack_forget()
         n = len(self.edits)
+        hidden = len(self.edits.keys() - self.match_keys)
+        self.summary.config(
+            cursor="hand2" if n else "", fg="#ffcc83" if hidden else INK
+        )
         count = f"{count} of {len(self.city)}" if self.active_filters else count
         self.summary.config(
             text=f"{count} locations    •    "
@@ -1070,6 +1229,7 @@ class Selector:
                 if n
                 else "No pending changes"
             )
+            + (f"   ·   {hidden} hidden" if hidden else "")
         )
         if self.a.last_apply and not n and self.known:
             self.summary.config(text=f"{count} locations    •    {self.a.last_apply}")
@@ -1086,13 +1246,26 @@ class Selector:
             if self.a.rules is None
             else "Choose cod.exe in Settings."
             if not self.path
+            else "Stop the ping test or wait for it to finish before applying."
+            if n and self.a.ping_run
             else "Stop Live to review and apply your changes."
             if n and self.a.rec
+            else "Click the count above to see every pending change."
+            if hidden
             else "Checked servers are blocked after you apply changes."
         )
         self.reset_btn.config(state="normal" if n else "disabled")
-        can_apply = n and self.known and not self.a.rec
+        can_apply = n and self.known and not self.a.rec and not self.a.ping_run
         self.apply_btn.config(state="normal" if can_apply else "disabled")
+        # Browsing and filtering do not invalidate an already prepared preview.
+        if (
+            can_apply
+            and self.cache
+            and self.cache[0] is self.a.rules
+            and self.cache[1] == self.path
+            and self.cache[2] == self.edits
+        ):
+            return
         if self.scheduled:
             self.tree.after_cancel(self.scheduled)
             self.scheduled = None
@@ -1121,6 +1294,20 @@ class Selector:
                 and self.current[k] == ("on" if self.edits[k] else "off")
             ):
                 del self.edits[k]
+        app = self.a
+        if (
+            app.draft_path != self.path
+            or app.draft_snapshot != self.edits
+            or app.writing
+            or any(
+                not step.keys() <= self.city.keys()
+                for step in app.undo_steps + app.redo_steps
+            )
+        ):
+            app.undo_steps.clear()
+            app.redo_steps.clear()
+            app.draft_snapshot = self.edits.copy()
+            app.draft_path = self.path
         self.refresh()
 
     def apply(self):

@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.6.1]
+
+[Download PingDiff.exe for Windows x64](https://github.com/OnlyCredit/PingDiff/releases/download/windows-3.6.1/PingDiff.exe)
+
+- Fixed the false “Recording already active or interrupted” message. Close older copies and click **Start Live**. A running session is protected, and a valid interrupted session can resume automatically.
+- See ping results as they arrive, stop a test, and sort by ping, location or local time.
+- Undo and redo pending choices. Review changes by country, including locations hidden by filters.
+- Improved window resizing, multi-monitor placement and connection log performance.
+
+Apply changes between matches to avoid disconnecting. The Windows app is unsigned and requests administrator access.
+
 ## [3.5.7]
 
 - Find servers by country, ping, block status, favorites or local nighttime.

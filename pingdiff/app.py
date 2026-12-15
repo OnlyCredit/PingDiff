@@ -1,4 +1,5 @@
-from .selector import Selector
+from .selector import Selector, COUNTRIES
+from . import windowing
 from . import attempts, updates, __version__
 import tkinter as tk
 from tkinter import (
@@ -150,7 +151,7 @@ class Grid:
             raise ValueError("Select one or more rows first.")
         return r
 
-    def save(self):
+    def save(self, all_rows=None):
         path = files.asksaveasfilename(
             defaultextension=".csv", filetypes=[("CSV", "*.csv"), ("JSON", "*.json")]
         )
@@ -158,7 +159,11 @@ class Grid:
             export(
                 path,
                 self.keys,
-                self.selected() if self.data and self.w.selection() else self.data,
+                self.selected()
+                if self.data and self.w.selection()
+                else all_rows()
+                if all_rows
+                else self.data,
             )
 
 
@@ -193,6 +198,7 @@ class App:
         self.s = s = Store(path)
         self.query = ""
         self.times = {}
+        self.ping_run = None
         self.live_start = 0
         self.rec = None
         self.busy = False
@@ -203,6 +209,10 @@ class App:
         self.rules = None
         self.pending = []
         self.location_edits = {}
+        self.undo_steps = []
+        self.redo_steps = []
+        self.draft_snapshot = {}
+        self.draft_path = None
         self.filters = ["", "", "", "", False]
         self.is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
         self.test = test
@@ -210,6 +220,16 @@ class App:
         root.geometry("1240x790")
         root.minsize(1100, 660)
         self.theme = theme.Theme(root)
+        # Skip the Windows maximize/restore transition for this window only.
+        if sys.platform == "win32":
+            try:
+                hwnd = ctypes.c_void_p(ctypes.windll.user32.GetParent(root.winfo_id()))
+                flag = ctypes.c_int(1)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, 3, ctypes.byref(flag), ctypes.sizeof(flag)
+                )
+            except OSError:
+                pass
         if icon := theme.icon_path():
             root.iconbitmap(default=icon)
             root.iconbitmap(icon)
@@ -218,10 +238,16 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         if not test:
             root.report_callback_exception = self.error
-        nav = tk.Frame(root, bg=BG, padx=32)
+        self.layout = windowing.WindowLayout(root, s, test)
+        body = self.layout.body
+        nav = tk.Frame(body, bg=BG, padx=32)
         nav.pack(fill="x")
-        tk.Label(nav,image=self.theme.art["logo"],bg=BG).pack(side="left",padx=(0,9))
-        tk.Label(nav,text="PINGDIFF",fg=WHITE,bg=BG,font=("Bahnschrift",16,"bold")).pack(side="left",padx=(0,32))
+        tk.Label(nav, image=self.theme.art["logo"], bg=BG).pack(
+            side="left", padx=(0, 9)
+        )
+        tk.Label(
+            nav, text="PINGDIFF", fg=WHITE, bg=BG, font=("Bahnschrift", 16, "bold")
+        ).pack(side="left", padx=(0, 32))
         self.buttons = [None] * len(PAGES)
         for i in (7, 6):
             tab = tk.Frame(nav, bg=BG, pady=0)
@@ -229,7 +255,7 @@ class App:
             b = tk.Button(
                 tab,
                 text=PAGES[i],
-                command=lambda i=i: self.go(i),
+                command=lambda i=i: self.go(i) if self.active != i else None,
                 font=("Segoe UI Semibold", 11),
                 relief="flat",
                 bd=0,
@@ -242,7 +268,7 @@ class App:
             )
             b.pack(pady=(0, 3))
             self.buttons[i] = b
-        tk.Frame(root, bg="#2b2d32", height=1).pack(fill="x")
+        tk.Frame(body, bg="#2b2d32", height=1).pack(fill="x")
         self.stopping = False
         self.exit_after_stop = False
         self.auto_session = False
@@ -262,11 +288,17 @@ class App:
         )
         self.ind.pack(side="right")
         self.ind.bind("<Button-1>", lambda _: self.go(4))
-        self.status = label(root, "", 9, DIM, padx=32, pady=2)
+        self.status = label(body, "", 9, DIM, padx=32, pady=2)
         self.status.pack_configure(side="bottom")
-        self.page = t.Frame(root, padding=(32, 13, 32, 0))
+        self.page = t.Frame(body, padding=(32, 13, 32, 0))
         self.page.pack(fill="both", expand=True)
+        self.server_scroll = 0.0
+        self.server_filters = None
+        self.server_sort = (None, False)
         self.go(7)
+        root.bind("<Control-f>", self.focus_search, add="+")
+        root.bind("<Control-z>", self.history_key, add="+")
+        root.bind("<Control-y>", self.history_key, add="+")
         if not test:
             if self.s.get("auto_update", "1") == "1":
                 root.after(1400, self.check_updates)
@@ -276,7 +308,7 @@ class App:
             root.after(2500, self.tick)
             if (s.path / "connection-audit.txt").exists():
                 self.status.config(
-                    text="Interrupted recording. Use Settings to restore connection auditing as administrator."
+                    text="Saved Live session found. Start Live checks for recovery, or use Settings to restore auditing."
                 )
 
     def error(self, typ, e, tb):
@@ -312,9 +344,42 @@ class App:
 
         threading.Thread(target=run, daemon=True).start()
 
+    def history_key(self, event):
+        if (
+            self.active != 7
+            or self.root.grab_current()
+            or event.widget.winfo_class() in ("Entry", "TEntry", "TCombobox", "Text")
+        ):
+            return
+        self.picker.history(event.keysym.lower() == "y")
+        return "break"
+
+    def focus_search(self, event):
+        if self.active == 7 and not self.root.grab_current():
+            entry = self.picker.search_entry
+            entry.focus_set()
+            entry.selection_range(0, "end")
+            return "break"
+
     def go(self, i, advanced=False):
         if i == 1:
-            i=7
+            i = 7
+        if getattr(self, "active", None) == 7:
+            view = self.picker
+            self.server_scroll = view.tree.yview()[0]
+            self.server_filters = tuple(
+                v.get()
+                for v in (
+                    view.q,
+                    view.country_filter,
+                    view.mode,
+                    view.starred,
+                    view.night,
+                )
+            )
+        if getattr(self, "active", None) == 4 and self.log_timer is not None:
+            self.page.after_cancel(self.log_timer)
+            self.log_timer = None
         self.active = i
         if self.rec and not self.stopping and i != 7:
             self.ind.config(
@@ -333,15 +398,21 @@ class App:
         header = t.Frame(self.page)
         header.pack(fill="x", pady=(0, 10))
         self.page_header = header
-        if i==7:
-            tk.Label(header,bg=BG,image=self.theme.art["wave"],bd=0).place(relx=.39,rely=.5,anchor="center")
+        if i == 7:
+            tk.Label(header, bg=BG, image=self.theme.art["wave"], bd=0).place(
+                relx=0.39, rely=0.5, anchor="center"
+            )
             header.configure(height=72)
             header.pack_propagate(False)
-        title_row=header
-        if i==7:
-            title_row=t.Frame(header)
-            title_row.pack(side="left",anchor="n")
-            t.Label(header,text="Compare ping and choose which servers to allow.",style="Muted.TLabel").place(x=2,y=48)
+        title_row = header
+        if i == 7:
+            title_row = t.Frame(header)
+            title_row.pack(side="left", anchor="n")
+            t.Label(
+                header,
+                text="Compare ping and choose which servers to allow.",
+                style="Muted.TLabel",
+            ).place(x=2, y=48)
         tk.Label(
             title_row, text=PAGES[i], font=("Bahnschrift", 25, "bold"), bg=BG, fg=WHITE
         ).pack(side="left")
@@ -365,6 +436,10 @@ class App:
 
     def select_locations(self):
         self.picker = Selector(self)
+        if self.server_scroll:
+            self.picker.tree.yview_moveto(self.server_scroll)
+        if self.ping_run:
+            self.picker.ping_button.config(text="Stop test")
 
     def home(self):
         s = self.s
@@ -446,39 +521,102 @@ class App:
 
     def open_location(self, city):
         self.go(7)
+        self.picker.clear_filters()
         self.picker.q.set(city)
 
-    def test_cities(self):
-        from concurrent.futures import ThreadPoolExecutor
-
-        def probe(pair):
-            host, city = pair
-            try:
-                return city, host, [x if x >= 0 else None for x in fw.tcp(host, 3)], ""
-            except OSError:
-                return city, host, [], "Network error"
-
-        def work():
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                return list(pool.map(probe, HOSTS.items()))
-
-        def done(results):
-            self.s.measure_many(results, "TCP 443")
-            self.times = {}
-            for city, host, samples, error in results:
-                ok = [x for x in samples if x is not None]
-                self.times[city] = sum(ok) / len(ok) if ok else None
+    def stop_ping(
+        self, message="Test stopped. Previous results restored.", closing=False
+    ):
+        run = self.ping_run
+        if run is None:
+            return
+        run.stopped.set()
+        self.ping_run = None
+        self.busy = False
+        self.times = run.previous
+        if not closing:
             if self.active == 7:
-                self.picker.refresh(True)
+                self.picker.ping_button.config(text="Test Ping")
+                self.picker.refresh()
+            self.status.config(text=message)
+
+    def test_cities(self):
+        from .pings import PingRun
+
+        if self.ping_run:
+            self.stop_ping()
+            return
+        if self.busy:
+            self.status.config(text="Finish the current operation before testing ping.")
+            return
+        picker = self.picker
+        preferred = {
+            picker.city[k][0]: i for i, k in enumerate(picker.visible_cities())
+        }
+        run = PingRun(HOSTS, preferred)
+        run.previous = self.times
+        self.times = {}
+        self.ping_run = run
+        self.busy = True
+        picker.ping_button.config(text="Stop test")
+        picker.refresh()
+        self.status.config(text=f"Testing ping   ·   0 of {run.total} locations")
+
+        def poll():
+            if run is not self.ping_run:
+                return
+            try:
+                batch = run.collect()
+                self.times.update(batch)
+                count = len(run.results)
+                if count == run.total:
+                    self.s.measure_many(run.results, "TCP 443")
+                else:
+                    if batch:
+                        self.status.config(
+                            text=f"Testing ping   ·   {count} of {run.total} locations"
+                        )
+                        if self.active == 7:
+                            view = self.picker
+                            if view.mode.get() in (
+                                "Has ping",
+                                "Under 100 ms",
+                                "No reply",
+                            ):
+                                view.refresh()
+                            else:
+                                for k in view.visible_cities():
+                                    name = view.city[k][0]
+                                    if name in batch:
+                                        ms = batch[name]
+                                        view.tree.set(
+                                            k,
+                                            "ping",
+                                            f"{ms:.1f} ms"
+                                            if ms is not None
+                                            else "No reply",
+                                        )
+                    self.root.after(75, poll)
+                    return
+            except Exception:
+                self.stop_ping("Ping test failed. Previous results restored.")
+                raise
+            self.ping_run = None
+            self.busy = False
+            if self.active == 7:
+                self.picker.ping_button.config(text="Test Ping")
+                self.picker.refresh()
+            replies = sum(ms is not None for ms in self.times.values())
             self.status.config(
-                text="Provider tests complete. Lower is faster. Actual match latency can differ."
+                text=f"{replies} of {run.total} locations replied. In-game ping may differ."
             )
 
-        self.job(
-            work,
-            done,
-            f"Testing {len(HOSTS)} provider locations… You can keep browsing.",
-        )
+        try:
+            run.start()
+        except Exception:
+            self.stop_ping()
+            raise
+        self.root.after(40, poll)
 
     def live_text(self):
         if not self.rec:
@@ -512,7 +650,7 @@ class App:
     def clocks(self):
         w = tk.Toplevel(self.root)
         w.title("Local clocks • time-zone estimates only")
-        w.geometry("600x540")
+        windowing.center_dialog(self.root, w, 600, 540)
         self.theme.window(w)
         label(w, "   02–06 local time is a planning heuristic. Population is unknown.")
         Grid(
@@ -1099,7 +1237,7 @@ class App:
         w = tk.Toplevel(self.root)
         self.theme.window(w)
         w.title("PingDiff • Previously observed addresses")
-        w.geometry("940x500")
+        windowing.center_dialog(self.root, w, 940, 500)
         label(
             w,
             "   Game events, not match counts. Addresses can belong to sign-in, chat or other services.",
@@ -1116,7 +1254,7 @@ class App:
 
         w = tk.Toplevel(self.root)
         self.theme.window(w)
-        w.geometry("930x710")
+        windowing.center_dialog(self.root, w, 930, 710)
         w.minsize(860, 650)
         w.title("PingDiff   /   Data center checks")
         body = t.Frame(w, padding=16)
@@ -1298,24 +1436,76 @@ class App:
         btn(f, "Stop Live" if self.rec else "Start Live", self.toggle, True)
         btn(f, "Frequent addresses", self.frequencies)
         btn(f, "COD checks", self.connection_check)
-        btn(f, "Export", lambda: self.loggrid.save())
+        btn(
+            f,
+            "Export",
+            lambda: self.loggrid.save(lambda: self.s.connection_rows(self.query)),
+        )
         btn(f, "Open files", lambda: os.startfile(self.s.path))
-        v = field(bar(self.page), "Search events", getattr(self, "query", ""), width=48)
+        search = bar(self.page)
+        v = field(search, "Search events", self.query, width=38)
+        self.log_pages = [None]
+        self.log_next = None
+        self.log_revision = None
+        self.log_timer = None
+
+        def navigate(older):
+            if older and self.log_next is not None:
+                self.log_pages.append(self.log_next)
+            elif not older and len(self.log_pages) > 1:
+                self.log_pages.pop()
+            self.logs()
+
+        self.log_count = t.Label(search, style="Muted.TLabel")
+        self.log_count.pack(side="left", padx=12)
+        self.log_older = t.Button(
+            search, text="Older  ›", command=lambda: navigate(True)
+        )
+        self.log_older.pack(side="right", ipady=3)
+        self.log_newer = t.Button(
+            search, text="‹  Newer", command=lambda: navigate(False)
+        )
+        self.log_newer.pack(side="right", padx=6, ipady=3)
         self.loggrid = Grid(self.page, EVENTS)
 
         def refresh(*_):
+            if self.log_timer is not None:
+                self.page.after_cancel(self.log_timer)
             self.query = v.get()
-            self.logs()
+            self.log_pages = [None]
+            self.log_timer = self.page.after(160, self.logs)
 
         v.trace_add("write", refresh)
-        refresh()
+        self.logs()
 
-    def logs(self):
-        self.loggrid.fill(
-            self.s.rows(
-                "select * from events where instr(lower(stamp||address||port||protocol||result||program||location||role),lower(?)) order by rowid desc",
-                self.query,
-            )
+    def logs(self, automatic=False):
+        if self.active != 4:
+            return
+        if automatic:
+            if (
+                self.log_timer is not None
+                or len(self.log_pages) > 1
+                or self.loggrid.w.yview()[0] > 0
+            ):
+                return
+        elif self.log_timer is not None:
+            self.page.after_cancel(self.log_timer)
+            self.log_timer = None
+        revision = self.s.rows("select max(rowid) from events")[0][0]
+        if automatic and self.log_revision == revision:
+            return
+        self.log_revision = revision
+        rows = self.s.connection_rows(self.query, self.log_pages[-1], 251)
+        self.log_next = rows[249][0] if len(rows) > 250 else None
+        self.loggrid.fill(row[1:] for row in rows[:250])
+        self.loggrid.w.yview_moveto(0)
+        self.log_newer.config(state="normal" if len(self.log_pages) > 1 else "disabled")
+        self.log_older.config(state="normal" if self.log_next else "disabled")
+        offset = (len(self.log_pages) - 1) * 250
+        self.log_count.config(
+            text=f"Events {offset + 1}–{offset + min(250, len(rows))}"
+            if rows
+            else "No matching events"
         )
 
     def detect_install(self):
@@ -1419,11 +1609,8 @@ class App:
             if self.exit_after_stop:
                 self.exit_after_stop = False
                 self.close()
-            elif self.active in (4, 7):
-                query = self.picker.q.get() if self.active == 7 else ""
-                self.go(self.active)
-                if query:
-                    self.picker.q.set(query)
+            else:
+                self.update_live_controls()
 
         threading.Thread(target=stop, daemon=True).start()
         self.root.after(80, finish)
@@ -1448,28 +1635,36 @@ class App:
                 0
             ][0]
             s = copy.copy(self.s)
-            s.find("127.0.0.1")
+            revision = self.s.catalog_revision()
+            cached = getattr(self, "live_index", None)
+            if cached is not None and cached[0] == revision:
+                s.index = cached[1]
+            else:
+                s.index = None
+                s.find("127.0.0.1")
+                self.live_index = revision, s.index
             r = recorder.Recorder(
                 str(s.path), {game.EXE}, game.folder_hint(s.get("game")), s
             )
-            if (s.path / "connection-audit.txt").exists():
-                raise ValueError(
-                    "Recording already active or interrupted. Check Settings."
-                )
-            try:
-                r.start()
-            except Exception:
-                if r.owns_backup:
-                    r._restore_audit()
-                raise
+            r.start()
             self.rec = r
             self.auto_session = automatic
             self.ind.config(text="     ●   Live", fg="#58dbb0")
-        if self.active in (4, 7):
-            query = self.picker.q.get() if self.active == 7 else ""
-            self.go(self.active)
-            if query:
-                self.picker.q.set(query)
+        self.update_live_controls()
+
+    def update_live_controls(self):
+        if self.active == 4:
+            self.go(4)
+        elif self.active == 7:
+            view = self.picker
+            view.live_button.config(text="Stop Live" if self.rec else "Start Live")
+            if self.rec:
+                view.update_live()
+            else:
+                view.globe.live = None
+                if self.show_globe:
+                    view.globe.request_draw()
+            view.update_footer(len(view.filtered))
 
     def tick(self):
         self.watch_game()
@@ -1485,7 +1680,7 @@ class App:
             if self.active == 7:
                 self.picker.update_live()
             if self.active == 4 and not self.loggrid.w.selection():
-                self.logs()
+                self.logs(automatic=True)
             if self.active == 0:
                 self.go(0)
         self.root.after(3500, self.tick)
@@ -1528,7 +1723,7 @@ class App:
                 rows, error = replies.get_nowait()
             except queue.Empty:
                 if time.monotonic() < deadline:
-                    self.root.after(75, poll)
+                    self.root.after(25, poll)
                     return
                 rows, error = None, TimeoutError()
                 logging.warning("Firewall check deadline reached")
@@ -1548,7 +1743,7 @@ class App:
                 self.picker.sync()
 
         threading.Thread(target=read, daemon=True).start()
-        self.root.after(75, poll)
+        self.root.after(25, poll)
 
     def wall(self):
         label(
@@ -1648,8 +1843,13 @@ class App:
                 return
         w = tk.Toplevel(self.root)
         self.theme.window(w)
-        w.geometry("860x610")
-        w.title("PingDiff   /   Outbound UDP")
+        windowing.center_dialog(self.root, w, 860, 610)
+        w.title(
+            "PingDiff   /   Review changes"
+            if locations
+            else "PingDiff   /   Firewall rules"
+        )
+        w.bind("<Escape>", lambda event: w.destroy())
         w.grab_set()
         label(
             w,
@@ -1659,7 +1859,17 @@ class App:
             True,
         )
 
+        staged = self.location_edits.copy() if locations else None
+
         def commit():
+            if self.rules is not old or (
+                staged is not None and self.location_edits != staged
+            ):
+                w.destroy()
+                self.status.config(
+                    text="Your selection or rules changed. Review them again before applying."
+                )
+                return
             if self.busy or self.rec or self.checking:
                 raise ValueError("Stop recording and wait for background tasks first.")
             if not self.is_admin:
@@ -1671,6 +1881,8 @@ class App:
             self.last_apply = ""
             self.rules = None
             self.writing = True
+            self.undo_steps.clear()
+            self.redo_steps.clear()
             self.rule_message = "Applying firewall changes…"
             self.walltext.set("Unchecked")
             if locations:
@@ -1753,13 +1965,84 @@ class App:
                 more.destroy()
 
         if locations:
-            box.config(font=("Segoe UI", 12), padx=18, pady=15)
+            box.config(
+                font=("Segoe UI", 11),
+                padx=20,
+                pady=14,
+                bd=0,
+                highlightthickness=0,
+                spacing3=2,
+            )
+            box.tag_configure("heading", font=("Bahnschrift", 17, "bold"), spacing3=8)
+            box.tag_configure(
+                "block",
+                foreground=RED,
+                font=("Segoe UI Semibold", 12),
+                spacing1=12,
+                spacing3=6,
+            )
+            box.tag_configure(
+                "open",
+                foreground="#64ddbb",
+                font=("Segoe UI Semibold", 12),
+                spacing1=12,
+                spacing3=6,
+            )
+            box.tag_configure("muted", foreground=DIM, font=("Segoe UI", 10))
+            box.tag_configure(
+                "alert",
+                foreground="#ffc36c",
+                font=("Segoe UI Semibold", 11),
+                spacing1=8,
+            )
+            picker = self.picker
+            hidden = len(staged.keys() - picker.match_keys)
+            remaining = sum(not picker.is_blocked(k) for k in picker.city)
             box.insert(
                 "end",
-                locations
-                + "\n\nGame    "
-                + self.s.get("game")
-                + "\n\nThese changes affect outbound UDP on all profiles. Shared networks may affect other locations. Other rules can still block traffic.\n\n",
+                f"Review {len(staged)} location change"
+                + ("s" if len(staged) != 1 else "")
+                + "\n",
+                "heading",
+            )
+            if hidden:
+                box.insert(
+                    "end",
+                    f"{hidden} outside your current filters. All changes below will be applied.\n",
+                    "alert",
+                )
+            if not remaining:
+                box.insert(
+                    "end",
+                    "Every listed location is marked for blocking. Matchmaking may fail.\n",
+                    "alert",
+                )
+            for flag, title, tag in (
+                (False, "Unblock", "open"),
+                (True, "Block", "block"),
+            ):
+                rows = {}
+                for key, want in staged.items():
+                    if want == flag:
+                        name, cc = picker.city[key]
+                        rows.setdefault(COUNTRIES.get(cc, cc or "Other"), []).append(
+                            name
+                        )
+                if rows:
+                    box.insert(
+                        "end", f"{title}   ·   {sum(map(len, rows.values()))}\n", tag
+                    )
+                    for country, names in sorted(rows.items()):
+                        box.insert("end", country + "    ", "muted")
+                        box.insert("end", ", ".join(sorted(names)) + "\n")
+            for line in locations.splitlines():
+                if line.startswith("Excluded "):
+                    box.insert("end", line + "\n", "alert")
+            box.insert("end", "\nGame    " + self.s.get("game") + "\n", "muted")
+            box.insert(
+                "end",
+                "Rules stay active after closing PingDiff. Shared networks and other firewall rules can affect access.\n\n",
+                "muted",
             )
             box.config(state="disabled")
             more = btn(f, "Show rule details", details)
@@ -1861,71 +2144,152 @@ class App:
         )
 
     def settings(self):
-        tools = bar(self.page)
-        for title, page in [
-            ("Connection log", 4),
-            ("Firewall", 5),
-            ("Explorer", 3),
-            ("Diagnostics", 0),
-            ("Ping history", 2),
-        ]:
-            btn(tools, title, lambda page=page: self.go(page))
-        btn(tools, "COD checks", self.connection_check)
-        options = bar(self.page)
-        btn(
-            options,
-            "Check updates  ·  " + __version__,
-            lambda: self.check_updates(True),
-        )
-        auto = tk.StringVar(value=self.s.get("auto_update", "1"))
-        t.Checkbutton(
-            options,
-            text="Check on startup",
-            variable=auto,
-            onvalue="1",
-            offvalue="0",
-            command=lambda: self.s.set("auto_update", auto.get()),
-        ).pack(side="left", padx=8)
-        live = tk.BooleanVar(value=self.s.get("auto_live") == "1")
-        t.Checkbutton(
-            options,
-            text="Auto Live with COD",
-            variable=live,
-            command=lambda: self.set_auto_live(live),
-        ).pack(side="left", padx=8)
         s = self.s
-        label(self.page, "Game executable", 12, WHITE, True)
-        label(
-            self.page,
-            s.get("game")
-            or "No game selected. Choose cod.exe to scope new firewall rules.",
-        )
-        platform = field(
-            bar(self.page),
-            "Platform",
-            s.get("platform", "Steam"),
-            game.PLATFORMS,
-            26,
-            True,
-        )
+        if len(windowing.screens()) > 1:
+            btn(
+                self.page_header, "Move to next display", self.layout.move
+            ).pack_configure(side="right")
+        layout = t.Frame(self.page)
+        layout.pack(fill="both", expand=True, pady=(5, 0))
+        layout.columnconfigure(0, weight=1, uniform="col")
+        layout.columnconfigure(1, weight=1, uniform="col")
+
+        def section(row, col, title, icon):
+            frame = tk.Frame(
+                layout,
+                bg=PANEL,
+                padx=18,
+                pady=14,
+                highlightthickness=1,
+                highlightbackground="#2b303a",
+            )
+            frame.grid(
+                row=row,
+                column=col,
+                sticky="nsew",
+                padx=(0, 7) if col == 0 else (7, 0),
+                pady=(0, 12),
+            )
+            label(
+                frame,
+                " " + title,
+                14,
+                WHITE,
+                True,
+                bg=PANEL,
+                image=self.theme.art[icon],
+                compound="left",
+            )
+            return frame
+
+        def line(parent):
+            f = tk.Frame(parent, bg=PANEL)
+            f.pack(fill="x", pady=(8, 0))
+            return f
+
+        def note(parent, text):
+            return label(parent, text, 10, bg=PANEL, justify="left", wraplength=435)
+
+        def switch(parent, title, key, fn=None):
+            var = tk.BooleanVar(
+                value=s.get(key, "1" if key in ("auto_update", "motion") else "0")
+                == "1"
+            )
+
+            def save():
+                if fn:
+                    fn(var)
+                else:
+                    s.set(key, "1" if var.get() else "0")
+
+            t.Checkbutton(
+                parent,
+                text=title,
+                variable=var,
+                command=save,
+                style="Panel.TCheckbutton",
+            ).pack(anchor="w", pady=3)
+
+        styles = t.Style()
+        styles.configure("Panel.TCheckbutton", background=PANEL)
+        styles.map("Panel.TCheckbutton", background=[("active", PANEL)])
+        game_box = section(0, 0, "Game installation", "servers")
+        path = s.get("game")
+        note(game_box, path or "Choose your platform and locate cod.exe.")
+        platform = tk.StringVar(value=s.get("platform", "Steam"))
+        f = line(game_box)
+        t.Combobox(
+            f,
+            textvariable=platform,
+            values=game.PLATFORMS,
+            state="readonly",
+            width=14,
+            style="Filter.TCombobox",
+        ).pack(side="left", ipady=4, padx=(0, 8))
 
         def choose(auto):
-            p = (
+            location = (
                 game.find(platform.get())
                 if auto
-                else files.askopenfilename(filetypes=[("Call of Duty", "cod.exe")])
+                else files.askopenfilename(
+                    parent=self.root, filetypes=[("Call of Duty", "cod.exe")]
+                )
             )
-            if p and Path(p).name.lower() == "cod.exe":
-                s.set("game", p)
+            if location and Path(location).name.lower() == "cod.exe":
+                if self.location_edits and location != path:
+                    if not msg.askokcancel(
+                        "Change game",
+                        "Changing game installations clears pending choices. Continue?",
+                        parent=self.root,
+                    ):
+                        return
+                    self.location_edits.clear()
+                    self.undo_steps.clear()
+                    self.redo_steps.clear()
+                    self.draft_snapshot = {}
+                s.set("game", location)
                 s.set("platform", platform.get())
                 self.go(6)
             elif auto:
-                raise ValueError("Game not found. Browse to cod.exe.")
+                self.status.config(
+                    text="Game not found. Click Browse and choose cod.exe."
+                )
 
-        f = bar(self.page)
         btn(f, "Detect game", lambda: choose(True))
         btn(f, "Browse", lambda: choose(False))
-        label(self.page, "Catalog and local data", 12, WHITE, True)
+
+        prefs = section(0, 1, "Preferences", "sliders")
+        switch(prefs, "Check for updates when PingDiff opens", "auto_update")
+        switch(
+            prefs, "Start Live when Call of Duty opens", "auto_live", self.set_auto_live
+        )
+
+        def motion(var):
+            s.set("motion", "1" if var.get() else "0")
+
+        switch(prefs, "Rotate the globe until I interact with it", "motion", motion)
+
+        tools = section(1, 0, "Troubleshooting", "pulse")
+        note(tools, "Check recent connections, ping results and firewall rules.")
+        for group in [
+            [("Connection log", 4), ("Ping history", 2), ("Firewall", 5)],
+            [("Explorer", 3), ("Diagnostics", 0), ("COD checks", None)],
+        ]:
+            f = line(tools)
+            for title, page in group:
+                btn(
+                    f,
+                    title,
+                    self.connection_check
+                    if page is None
+                    else lambda page=page: self.go(page),
+                )
+
+        data = section(1, 1, "Updates and data", "world")
+        note(data, "PingDiff " + __version__ + "    •    Windows")
+        f = line(data)
+        btn(f, "Check updates", lambda: self.check_updates(True))
+        btn(f, "Open data folder", lambda: os.startfile(s.path))
 
         def sync(rl):
             s.sync(rl)
@@ -1933,22 +2297,12 @@ class App:
                 self.go(6)
             self.status.config(text="Catalog updated. Historical ranges retained.")
 
-        f = bar(self.page)
         btn(
-            f,
+            line(data),
             "Update provider lists",
             lambda: self.job(
-                lambda: regions.update(str(s.path)),
-                sync,
-                "Downloading provider and community feeds …",
+                lambda: regions.update(str(s.path)), sync, "Updating server locations…"
             ),
-            True,
-        )
-        btn(f, "Open data folder", lambda: os.startfile(s.path))
-
-        label(
-            self.page,
-            "After an interrupted session, restore the saved connection audit flags before recording again.",
         )
 
         def recover():
@@ -1964,10 +2318,22 @@ class App:
                     if recorder.restore_stale(s.path)
                     else "No pending recovery.",
                 )
+                self.go(6)
 
-        btn(bar(self.page), "Restore audit flags", recover)
+        if (s.path / "connection-audit.txt").exists() and not self.rec:
+            f = bar(self.page)
+            btn(f, "Restore audit flags", recover)
+            label(f, "Recover Windows auditing after an interrupted recording.")
+        else:
+            label(
+                self.page,
+                "Ctrl+F   Search          Ctrl+Z   Undo          Ctrl+Y   Redo          Esc   Clear search filters",
+                10,
+            )
 
     def close(self):
+        if self.ping_run:
+            self.stop_ping(closing=not self.rec)
         if self.busy:
             self.status.config(
                 text="Wait for the current operation to finish before closing."
@@ -1977,6 +2343,11 @@ class App:
             self.exit_after_stop = True
             self.stop_live()
             return
+        if not self.test:
+            try:
+                self.layout.remember()
+            except Exception:
+                logging.exception("Saving window position")
         self.s.db.close()
         self.root.destroy()
 
@@ -2088,7 +2459,10 @@ def main():
             "OnlyCredit.PingDiff"
         )
         root = tk.Tk()
+        root.withdraw()
+        root.configure(bg=BG)
         app = App(root, path)
+        root.deiconify()
         root.mainloop()
     except Exception as e:
         logging.exception("Startup")

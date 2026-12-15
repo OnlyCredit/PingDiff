@@ -22,6 +22,8 @@ No Python or installer needed · [Release notes and SHA-256 checksum](https://gi
 
 *Screenshots use sample data. A checkmark means blocked after you apply changes.*
 
+**Shortcuts** — Ctrl+F searches, Ctrl+Z undoes and Ctrl+Y redoes pending selections. Click the pending count to see hidden changes.
+
 ## 🌍 Find a server
 
 | What you want | What to do |
@@ -50,7 +52,7 @@ Click **Globe** to see mapped locations. Click or drag to stop rotation, scroll 
 
 - **Can’t find a match?** Allow more locations or unblock all, then try again. The server catalog may be incomplete or outdated.
 - **Firewall unavailable?** Check your game path, reopen PingDiff as administrator, then click **Retry**.
-- **Live recording was interrupted?** Open **Settings → Restore audit flags** to restore the saved Windows audit settings.
+- **Live recording was interrupted?** Close older copies and click **Start Live**. PingDiff checks for an active recording and automatically reuses a valid interrupted session when safe. **Stop Live** restores the original settings. To recover without recording, use **Settings → Restore audit flags**.
 
 ![Settings with game detection and troubleshooting tools](assets/settings.png)
 

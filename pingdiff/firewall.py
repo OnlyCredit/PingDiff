@@ -355,7 +355,7 @@ def tcp(host, count):
     samples = []
     for sample in range(count):
         if sample:
-            time.sleep(0.25)
+            time.sleep(0.075)
         for target in targets:
             try:
                 with socket.socket(*target[:3]) as sock:
