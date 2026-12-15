@@ -26,11 +26,9 @@ with tempfile.TemporaryDirectory() as d:
     errors = []
     root.report_callback_exception = lambda t, e, b: errors.append(e)
     a = App(root, d, True)
-    a.go(1,True)
-    inputs()[0].set("Chicago")
-    inputs()[4].insert(0, "2")
-    button("Record observation")
-    assert a.s.rank()[0][7] == 100
+    assert a.buttons[1] is None
+    a.go(1)
+    assert a.active==7
     a.go(3)
     inputs()[0].insert(0, "il-us-ping.vultr.com")
     button("Search")

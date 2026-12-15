@@ -39,17 +39,9 @@ with tempfile.TemporaryDirectory() as d:
     a.picker.sync()
     button("Unblock All")
     assert a.location_edits["us-chicago"] == False
+    assert a.buttons[1] is None
     a.go(1)
-    q, players = [x for x in widgets(a.page) if isinstance(x, t.Entry)]
-    q.insert(0, "Chicago")
-    players.insert(0, "2")
-    button("Save lobby")
-    assert a.quiet_grid.data[0][4] == "100%"
-    button("X01")
-    assert not a.s.rank()
-    assert all(x[2] == 0 for x in a.quiet_grid.data)
-    button("Hajin")
-    assert a.quiet_grid.data[0][4] == "100%"
+    assert a.active==7
     a.go(7)
     with patch.object(
         fw,

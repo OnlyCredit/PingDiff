@@ -13,6 +13,9 @@ with tempfile.TemporaryDirectory() as d:
     a.go(7)
     p = a.picker
     r.update()
+    assert not a.show_globe and not p.globe.winfo_ismapped()
+    p.toggle_map()
+    r.update()
     assert a.show_globe and p.globe.winfo_ismapped()
     assert p.map_button.cget("text") == "List"
     assert p.globe.points

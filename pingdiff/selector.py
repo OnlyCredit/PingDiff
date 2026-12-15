@@ -1,7 +1,7 @@
 """Location checklist. Changes remain local until the firewall preview is confirmed."""
 
 import json
-from tkinter import simpledialog
+from . import popover
 from collections import defaultdict
 from pathlib import Path
 
@@ -125,11 +125,47 @@ class Selector:
         self.s = app.s
         self.path = self.s.get("game") or ""
         self.edits = app.location_edits
+        self.current = {}
+        self.regions = dict(regions.REGIONS)
+        # Account for both our own writes and updates from other connections.
+        revision = (self.s.db.total_changes, self.s.rows("pragma data_version")[0][0])
+        cached = getattr(app, "location_catalog", None)
+        if not cached or cached[0] != revision:
+            self.load_catalog()
+            app.location_catalog = (
+                revision,
+                self.groups,
+                self.ips,
+                self.city,
+                self.countries,
+                self.owners,
+                self.multi,
+            )
+        else:
+            (
+                _,
+                self.groups,
+                self.ips,
+                self.city,
+                self.countries,
+                self.owners,
+                self.multi,
+            ) = cached
+        if self.a.collapsed is None:
+            self.a.collapsed = {cc for cc in self.multi if len(self.countries[cc]) > 8}
+        self.search_folds = set()
+        self.last_query = ""
+        self.cache = None
+        self.scheduled = None
+        self.favorites = set(json.loads(self.s.get("pinned", "[]")))
+        self.presets = json.loads(self.s.get("presets", "{}"))
+        self.build()
+        self.sync()
+
+    def load_catalog(self):
         self.groups = defaultdict(list)
         self.ips = defaultdict(set)
-        self.regions = dict(regions.REGIONS)
         self.city = {}
-        self.current = {}
         for ip, name, country in self.s.rows(
             "select address,city,country from catalog where city!='' and status in ('Community','Infrastructure')"
         ):
@@ -151,66 +187,168 @@ class Selector:
             for ip in self.ips[loc]:
                 self.owners.setdefault(ip, cc if cc in COUNTRIES else "")
         self.multi = {cc for cc, keys in self.countries.items() if len(keys) > 1}
-        if self.a.collapsed is None:
-            self.a.collapsed = {cc for cc in self.multi if len(self.countries[cc]) > 8}
-        self.search_folds = set()
-        self.last_query = ""
-        self.cache = None
-        self.scheduled = None
-        self.favorites = set(json.loads(self.s.get("pinned", "[]")))
-        self.presets = json.loads(self.s.get("presets", "{}"))
-        self.build()
-        self.sync()
 
     def build(self):
         p = self.a.page
         f = t.Frame(p)
         f.pack(fill="x", pady=(0, 12))
-        for title, fn in [
-            ("Block All", lambda: self.bulk(True)),
-            ("Unblock All", lambda: self.bulk(False)),
-            ("Test Ping", self.a.test_cities),
-            ("Presets", self.preset_menu),
-            ("Stop Live" if self.a.rec else "Start Live", self.a.toggle),
+        self.q = tk.StringVar()
+        self.country_filter = tk.StringVar(value="All countries")
+        self.mode = tk.StringVar(value="All servers")
+        self.night = tk.BooleanVar()
+        self.starred = tk.BooleanVar()
+        self.clearing = False
+        art = self.a.theme.art
+        entry = t.Entry(f, textvariable=self.q, width=12, style="Find.TEntry")
+        entry.pack(side="left", ipady=5)
+        hint = tk.Label(
+            entry,
+            text="Search",
+            font=("Segoe UI", 10),
+            bg="#17191f",
+            fg="#969eaf",
+            bd=0,
+            cursor="xterm",
+        )
+
+        def search_hint(*args):
+            if self.q.get() or entry.focus_get() == entry:
+                hint.place_forget()
+            else:
+                hint.place(x=35, rely=0.5, anchor="w")
+
+        hint.bind("<Button-1>", lambda e: entry.focus_set())
+        entry.bind("<FocusIn>", search_hint)
+        entry.bind("<FocusOut>", search_hint)
+        self.q.trace_add("write", search_hint)
+        search_hint()
+        entry.bind("<Escape>", lambda _: self.clear_filters())
+        names = sorted({COUNTRIES.get(cc, cc or "Other") for cc in self.countries})
+        for var, values, width in [
+            (self.country_filter, ["All countries", *names], 16),
+            (
+                self.mode,
+                [
+                    "All servers",
+                    "Open",
+                    "Blocked",
+                    "Partial",
+                    "Pending",
+                    "Has ping",
+                    "Under 100 ms",
+                    "No reply",
+                ],
+                13,
+            ),
         ]:
-            button = t.Button(f, text=title, command=fn)
-            button.pack(side="left", padx=(0, 8), ipady=4)
-            if title == "Presets":
-                self.preset_button = button
-        self.map_button = t.Button(f, text="Globe", command=self.toggle_map)
-        self.map_button.pack(side="left", ipady=4)
-        self.info = t.Frame(p)
-        self.info.pack(fill="x", pady=(0, 8))
+            box = t.Combobox(
+                f,
+                style="Filter.TCombobox",
+                state="readonly",
+                textvariable=var,
+                values=values,
+                width=width,
+                height=14,
+            )
+            box.pack(side="left", padx=(8, 0), ipady=6)
+            box.bind("<MouseWheel>", lambda e: "break")
+            box.bind("<<ComboboxSelected>>", lambda e: e.widget.selection_clear())
+        self.icons = []
+        for var, title, source in [
+            (self.starred, "Favorites", self.a.theme.favorite_icons["off", False]),
+            (self.night, "Night", self.a.theme.location_icons["off", True]),
+        ]:
+            icon = tk.PhotoImage(width=19, height=16)
+            icon.tk.call(
+                str(icon),
+                "copy",
+                str(source),
+                "-from",
+                source.width() - 16 if var is self.starred else 26,
+                2,
+                source.width() if var is self.starred else 42,
+                18,
+            )
+            self.icons.append(icon)
+            t.Checkbutton(
+                f,
+                image=icon,
+                style="Chip.TCheckbutton",
+                cursor="hand2",
+                compound="left",
+                text=title,
+                variable=var,
+                command=lambda: self.refresh(True),
+            ).pack(side="left", padx=(6, 0), ipady=3)
         self.grouped = tk.BooleanVar(value=self.a.group_countries)
         t.Checkbutton(
-            self.info, text="By country", variable=self.grouped, command=self.grouping
-        ).pack(side="right", padx=(12, 0))
+            f,
+            text="By country",
+            style="Chip.TCheckbutton",
+            cursor="hand2",
+            image=art["layers"],
+            compound="left",
+            variable=self.grouped,
+            command=self.grouping,
+        ).pack(side="left", padx=(6, 0), ipady=3)
+        self.actions = {}
+        for block in (False, True):
+            btn = t.Button(
+                f,
+                style="Block.TButton" if block else "TButton",
+                image=art["ban" if block else "open"],
+                compound="left",
+                cursor="hand2",
+                command=lambda b=block: self.bulk_visible(b),
+            )
+            btn.pack(side="right", padx=(6, 0), ipady=4)
+            self.actions[block] = btn
+        for title, fn in [
+            ("Test Ping", self.a.test_cities),
+            ("Presets", self.preset_menu),
+        ]:
+            button = t.Button(
+                self.a.page_header,
+                text=title,
+                image=art["pulse" if title == "Test Ping" else "sliders"],
+                compound="left",
+                cursor="hand2",
+                command=fn,
+            )
+            button.pack(side="right", padx=(7, 0), ipady=4)
+            if title == "Presets":
+                self.preset_button = button
+        self.map_button = t.Button(
+            self.a.page_header,
+            text="Globe",
+            image=art["world"],
+            compound="left",
+            cursor="hand2",
+            command=self.toggle_map,
+        )
+        self.map_button.pack(side="right", ipady=3)
+        t.Button(
+            self.a.page_header,
+            text="Stop Live" if self.a.rec else "Start Live",
+            image=art["live"],
+            compound="left",
+            cursor="hand2",
+            command=self.a.toggle,
+        ).pack(side="right", ipady=3, padx=8)
+        self.info = t.Frame(p)
+        self.info.pack(fill="x", pady=(0, 8))
+        self.clear_button = t.Button(
+            self.info, text="Clear filters", command=self.clear_filters
+        )
         self.fold = t.Button(self.info, text="Collapse all", command=self.fold_all)
-        self.fold.pack(side="right", padx=4)
         self.best = t.Label(self.info, text="", style="Muted.TLabel")
         self.best.pack(side="left")
         self.fast = t.Button(self.info, text="Keep fastest 3", command=self.prefer)
         self.globe = Globe(self)
         if self.a.rec:
-            self.live = tk.Label(
-                p,
-                bg="#152922",
-                fg=GREEN,
-                font=("Segoe UI", 10, "bold"),
-                anchor="w",
-                padx=10,
-                pady=8,
-                cursor="hand2",
-            )
-            self.live.pack(fill="x", pady=(0, 8))
-            self.live.bind("<Button-1>", lambda _: self.a.go(4))
+            self.live = self.a.ind
             self.update_live()
-        self.q = tk.StringVar()
-        entry = t.Entry(f, textvariable=self.q, width=16)
-        entry.pack(side="right", ipady=4)
-        entry.bind("<Escape>", lambda _: self.q.set(""))
-        t.Label(f, text="Search  ", style="Muted.TLabel").pack(side="right")
-        footer = tk.Frame(p, bg="#19191f", padx=14, pady=11)
+        footer = tk.Frame(p, bg="#171a20", padx=14, pady=11)
         footer.pack(side="bottom", fill="x", pady=(10, 0))
         self.apply_btn = t.Button(
             footer, text="Review & apply", command=self.apply, style="Accent.TButton"
@@ -223,19 +361,23 @@ class Selector:
         )
         self.retry = t.Button(footer, text="Retry", command=self.a.refresh_rules)
         self.summary = tk.Label(
-            footer, bg="#19191f", fg=INK, font=("Segoe UI", 11, "bold"), anchor="w"
+            footer, bg="#171a20", fg=INK, font=("Segoe UI Semibold", 11), anchor="w"
         )
         self.summary.pack(fill="x")
         self.note = tk.Label(
-            footer, bg="#19191f", fg=MUTE, font=("Segoe UI", 9), anchor="w"
+            footer, bg="#171a20", fg=MUTE, font=("Segoe UI", 9), anchor="w"
         )
         self.note.pack(fill="x")
         style = t.Style()
         style.configure(
-            "Simple.Treeview", rowheight=39, font=("Segoe UI", 11), indent=14
+            "Simple.Treeview", rowheight=44, font=("Segoe UI", 11), indent=14
         )
         style.configure(
-            "Simple.Treeview.Heading", font=("Segoe UI", 10, "bold"), padding=(10, 8)
+            "Simple.Treeview.Heading",
+            font=("Segoe UI Semibold", 9),
+            padding=(8, 10),
+            background="#20232b",
+            foreground="#aeb6c6",
         )
         style.map(
             "Simple.Treeview",
@@ -253,25 +395,25 @@ class Selector:
         for key, title, width in [
             ("#0", "Server location", 222),
             ("region", "Region", 115),
-            ("country", "Country", 85),
+            ("country", "Country", 170),
             ("ping", "Ping", 100),
             ("time", "Local time", 110),
-            ("status", "Block status", 134),
+            ("status", "Status", 134),
         ]:
-            w.heading(key, text=title, anchor="w")
+            w.heading(key, text=title.upper(), anchor="w")
             w.column(key, width=width, minwidth=70)
         for tag, bg, fg in [
-            ("group", "#20242c", "#dce5ee"),
-            ("plain", "#15151b", INK),
-            ("stripe", "#1c1c23", INK),
-            ("block", "#421922", "#ff9da8"),
-            ("blocked", "#2e171e", "#ff7888"),
-            ("clear", "#13332b", GREEN),
+            ("group", "#24262c", "#dce5ee"),
+            ("plain", "#16181e", INK),
+            ("stripe", "#191c22", INK),
+            ("block", "#302026", "#ff9da8"),
+            ("blocked", "#201a21", "#bfc1ca"),
+            ("clear", "#182c29", GREEN),
             ("partial", "#392d20", GOLD),
         ]:
             w.tag_configure(tag, foreground=fg, background=bg)
         w.tag_configure("group", font=("Segoe UI", 10, "bold"))
-        scroll = t.Scrollbar(p, command=w.yview)
+        scroll = self.scroll = t.Scrollbar(p, command=w.yview)
         scroll.pack(side="right", fill="y")
         w.configure(yscrollcommand=scroll.set)
         w.pack(fill="both", expand=True)
@@ -281,7 +423,57 @@ class Selector:
         w.bind("<space>", self.keyboard)
         w.bind("<Return>", self.keyboard)
         self.display_map()
-        self.q.trace_add("write", lambda *_: self.refresh(True))
+        for var in (self.q, self.country_filter, self.mode):
+            var.trace_add("write", self.filter_changed)
+
+    def filter_changed(self, *args):
+        if not self.clearing:
+            self.refresh(True)
+
+    def clear_filters(self):
+        self.clearing = True
+        self.starred.set(False)
+        self.night.set(False)
+        self.country_filter.set("All countries")
+        self.mode.set("All servers")
+        self.q.set("")
+        self.clearing = False
+        self.refresh(True)
+
+    def bulk_visible(self, block):
+        if not self.active_filters:
+            return self.bulk(block)
+        for k in self.visible_cities():
+            self.edits.pop(k, None)
+            if (block or self.known) and self.current[k] != ("on" if block else "off"):
+                self.edits[k] = block
+        self.refresh()
+
+    def matches(self, k, region, query, country, mode, night, starred):
+        name, cc = self.city[k]
+        label = COUNTRIES.get(cc, cc or "Other")
+        if country != "All countries" and label != country:
+            return False
+        if starred and k not in self.favorites:
+            return False
+        if query and query not in f"{name} {cc} {region} {label}".casefold():
+            return False
+        if night and not zones.is_quiet(k):
+            return False
+        if mode == "All servers":
+            return True
+        if mode == "Pending":
+            return k in self.edits
+        if mode in ("Open", "Blocked", "Partial"):
+            return (
+                self.known
+                and self.current[k]
+                == {"Open": "off", "Blocked": "on", "Partial": "part"}[mode]
+            )
+        ping = self.a.times.get(name)
+        if mode == "No reply":
+            return name in self.a.times and ping is None
+        return ping is not None and (mode == "Has ping" or ping < 100)
 
     def visible_cities(self):
         return tuple(self.filtered)
@@ -333,6 +525,9 @@ class Selector:
         return self.edits.get(k, self.current[k] == "on")
 
     def clock(self):
+        if self.night.get():
+            self.refresh()
+            return
         for k in self.visible_cities():
             if k in self.city:
                 self.tree.set(k, "time", self.local(k))
@@ -364,6 +559,7 @@ class Selector:
         self.refresh(True)
 
     def stage(self, choices):
+        self.starred.set(False)
         if not choices.keys() & self.city.keys():
             raise ValueError("This preset no longer matches the catalog.")
         self.edits.clear()
@@ -372,8 +568,7 @@ class Selector:
                 not self.known or self.current[key] != ("on" if want else "off")
             ):
                 self.edits[key] = want
-        self.q.set("")
-        self.refresh(True)
+        self.clear_filters()
 
     def only(self, k):
         self.a.collapsed.discard(self.city[k][1])
@@ -395,9 +590,7 @@ class Selector:
                 "Choose block or unblock for partially blocked locations first."
             )
         name = (
-            simpledialog.askstring(
-                "Save preset", "Name this selection", parent=self.a.root
-            )
+            popover.askstring("Save preset", "Name this selection", parent=self.a.root)
             or ""
         ).strip()
         if not name:
@@ -419,28 +612,28 @@ class Selector:
             self.s.set("presets", json.dumps(self.presets))
 
     def menu(self, parent):
-        return tk.Menu(
-            parent,
-            tearoff=False,
-            bg="#20232e",
-            fg="white",
-            activebackground="#87283b",
-            font=("Segoe UI", 10),
-        )
+        return popover.Menu(parent)
 
     def preset_menu(self):
         m = self.menu(self.tree)
+        m.add_command(label="PRESETS", state="disabled")
         m.add_command(label="Save current selection…", command=self.save_preset)
         if self.presets:
             m.add_separator()
             delete = self.menu(m)
             for name, choices in sorted(self.presets.items()):
-                m.add_command(label=name, command=lambda c=choices: self.stage(c))
+                m.add_command(
+                    label=name,
+                    detail=f"{sum(bool(v) for k, v in choices.items() if k in self.city)} blocked",
+                    command=lambda c=choices: self.stage(c),
+                )
                 delete.add_command(
                     label=name, command=lambda n=name: self.forget_preset(n)
                 )
             m.add_separator()
             m.add_cascade(label="Delete preset", menu=delete)
+        else:
+            m.add_command(label="No saved presets yet", state="disabled")
         button = self.preset_button
         try:
             m.tk_popup(
@@ -529,19 +722,29 @@ class Selector:
     def toggle_map(self):
         self.a.show_globe = not self.a.show_globe
         self.display_map()
-        self.refresh()
+        self.refresh(self.country_filter.get() != "All countries")
+        if self.a.show_globe:
+            self.globe.start_spin()
 
     def display_map(self):
         show = self.a.show_globe
-        self.map_button.config(text="List" if show else "Globe")
-        self.tree.config(displaycolumns=("ping", "status") if show else "#all")
-        self.tree.column("#0", width=175 if show else 222)
+        self.map_button.config(
+            text="List" if show else "Globe",
+            image=self.a.theme.art["servers" if show else "world"],
+        )
+        self.tree.config(
+            displaycolumns=("ping", "status")
+            if show
+            else ("country", "time", "ping", "status")
+        )
+        self.tree.column("#0", width=232 if show else 265)
         self.tree.column("ping", width=84 if show else 100)
         self.tree.column("status", width=120 if show else 134)
         if show:
             self.globe.pack(side="left", fill="y", before=self.tree, padx=(0, 10))
             self.globe.draw()
         else:
+            self.globe.stop_spin()
             self.globe.pack_forget()
 
     def update_live(self):
@@ -569,21 +772,24 @@ class Selector:
             else:
                 self.globe.draw()
         detail = (
-            self.a.live_text()
-            if not k
-            else f"{self.city[k][0]}   /   {self.city[k][1]}      •      {row[4]} UDP      •      {row[0][-8:]}"
+            self.city[k][0]
+            if k
+            else ((row[5] or "Unmapped").split(",")[0][:24] if row else "Listening")
         )
+        if self.a.rec.error or not self.a.rec.running:
+            self.live.config(text="●  Live paused", fg=RED)
+            return
+        blocked = row and row[4] == "Blocked"
         self.live.config(
-            text="Latest game event    •    " + detail,
-            fg=RED if row and row[4] == "Blocked" else GREEN,
-            bg="#32181e" if row and row[4] == "Blocked" else "#152922",
+            text=("●  Blocked · " if blocked else "●  Live · ") + detail,
+            fg=RED if blocked else GREEN,
         )
 
     def ranked(self):
         return sorted(
             (self.a.times[name], name, k)
             for k, (name, cc) in self.city.items()
-            if self.a.times.get(name) is not None
+            if k in self.match_keys and self.a.times.get(name) is not None
         )
 
     def prefer(self):
@@ -642,7 +848,7 @@ class Selector:
         self.refresh()
 
     def bulk(self, block):
-        self.q.set("")
+        self.clear_filters()
         self.edits.clear()
         for key in self.city:
             if self.current[key] != ("on" if block else "off"):
@@ -678,6 +884,37 @@ class Selector:
         w.delete(*w.get_children())
         query = self.q.get().strip().casefold()
         count = 0
+        country_name = self.country_filter.get()
+        mode = self.mode.get()
+        night = self.night.get()
+        starred = self.starred.get()
+        simple = (
+            country_name == "All countries"
+            and mode == "All servers"
+            and not night
+            and not starred
+        )
+        self.active_filters = not simple or bool(query)
+        order = [
+            (k, self.regions[reg])
+            for reg, keys in self.groups.items()
+            for k in keys
+            if self.matches(
+                k, self.regions[reg], query, country_name, mode, night, starred
+            )
+        ]
+        self.match_keys = {k for k, _ in order}
+        for block, btn in self.actions.items():
+            title = (
+                ("Block shown" if block else "Open shown")
+                if self.active_filters
+                else ("Block All" if block else "Unblock All")
+            )
+            btn.config(text=title, state="normal" if order else "disabled")
+        if self.active_filters:
+            self.clear_button.pack(side="right", padx=4)
+        else:
+            self.clear_button.pack_forget()
         ranked = self.ranked()
         if len(ranked) > 3:
             self.fast.pack(side="right")
@@ -686,7 +923,7 @@ class Selector:
         if query != self.last_query:
             self.search_folds.clear()
             self.last_query = query
-        if self.a.group_countries and not query:
+        if self.a.group_countries and not query and simple:
             self.fold.config(
                 text="Expand all" if self.multi <= self.a.collapsed else "Collapse all"
             )
@@ -694,23 +931,30 @@ class Selector:
                 self.fold.pack(side="right", padx=4)
         else:
             self.fold.pack_forget()
+        if self.a.times or self.a.group_countries or self.active_filters:
+            self.info.pack(fill="x", pady=(0, 8), before=self.scroll)
+        else:
+            self.info.pack_forget()
         self.best.config(
             text=(
-                f"Fastest provider   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms"
+                f"Lowest test ping   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms"
                 if ranked
+                else "No ping results for this view"
+                if self.active_filters and self.a.times
                 else "No provider replies. Try Test Ping again."
                 if self.a.times
-                else "Check to block   •   Right-click for options   •   Moon = 2–7 AM"
+                else "Night   •   2–7 AM local time"
+                if night
+                else "Check to block   •   Right-click for options"
             )
         )
-        order = [
-            (k, self.regions[reg]) for reg, keys in self.groups.items() for k in keys
-        ]
         priority = {k: i for i, (_, _, k) in enumerate(ranked)}
         order.sort(
             key=lambda x: (
                 x[0] not in self.favorites,
                 priority.get(x[0], len(priority)),
+                COUNTRIES.get(self.city[x[0]][1], self.city[x[0]][1]),
+                self.city[x[0]][0],
             )
         )
         if self.a.group_countries:
@@ -721,15 +965,19 @@ class Selector:
         shown = set()
         self.filtered = []
         for k, region in order:
+            if self.starred.get() and k not in self.favorites:
+                continue
             name, cc = self.city[k]
             country = COUNTRIES.get(cc, cc or "Other")
             match_country = query in country.casefold() or query == cc.casefold()
-            if not match_country and query not in f"{name} {cc} {region}".casefold():
-                continue
+
             self.filtered.append(k)
             parent = (
                 "@" + cc
-                if self.a.group_countries and match_country and cc in self.multi
+                if self.a.group_countries
+                and match_country
+                and cc in self.multi
+                and simple
                 else ""
             )
             if parent and cc not in shown:
@@ -784,22 +1032,37 @@ class Selector:
                 iid=k,
                 text=self.title(k),
                 image=self.row_icon(k),
-                values=(region, cc, ping, self.local(k), status),
+                values=(region, country, ping, self.local(k), status),
                 tags=(tag,),
             )
             count += 1
         if not count:
-            w.insert("", "end", iid="empty", text="   No matches. Clear search.")
+            w.insert(
+                "",
+                "end",
+                iid="empty",
+                text="   No matches. Clear filters or try Test Ping."
+                if mode in ("Has ping", "No reply", "Under 100 ms")
+                else "   No matches. Clear filters.",
+            )
         if w.exists(focus) and focus:
             w.focus(focus)
         w.yview_moveto(0 if top else pos)
         if self.a.show_globe:
             keys = self.visible_cities()
-            if query and len(keys) == 1 and keys[0] in PLACES:
+            if (
+                keys
+                and (
+                    (query and len(keys) == 1)
+                    or (country_name != "All countries" and top)
+                )
+                and keys[0] in PLACES
+            ):
                 self.globe.center(keys[0])
             else:
                 self.globe.draw()
         n = len(self.edits)
+        count = f"{count} of {len(self.city)}" if self.active_filters else count
         self.summary.config(
             text=f"{count} locations    •    "
             + (
@@ -825,7 +1088,7 @@ class Selector:
             if not self.path
             else "Stop Live to review and apply your changes."
             if n and self.a.rec
-            else "Open means no exact PingDiff block for cod.exe."
+            else "Checked servers are blocked after you apply changes."
         )
         self.reset_btn.config(state="normal" if n else "disabled")
         can_apply = n and self.known and not self.a.rec

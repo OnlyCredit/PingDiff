@@ -353,7 +353,9 @@ def tcp(host, count):
         by_family.setdefault(target[0], target)
     targets = list(by_family.values())
     samples = []
-    for _ in range(count):
+    for sample in range(count):
+        if sample:
+            time.sleep(0.25)
         for target in targets:
             try:
                 with socket.socket(*target[:3]) as sock:
@@ -368,5 +370,4 @@ def tcp(host, count):
             break
         else:
             samples.append(-1)
-        time.sleep(0.25)
     return samples

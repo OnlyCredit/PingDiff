@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.7]
+
+- Find servers by country, ping, block status, favorites or local nighttime.
+- Use **Block shown** or **Open shown** to change only matching locations.
+- Preview block counts in Presets and explore locations on a rotating globe.
+- The main tabs are now **Servers** and **Settings**. Find the connection log in Settings. The old lobby reporting tab has been retired.
+
 ## [3.5.1]
 
 - Replace repeated country actions with a checkbox and a right-click menu.

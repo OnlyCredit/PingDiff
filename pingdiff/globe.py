@@ -39,6 +39,8 @@ class Globe(tk.Canvas):
         self.live = None
         self.selected = None
         self.origin = None
+        self.spin_job = None
+        self.bind("<Unmap>", lambda e: self.stop_spin())
         self.bind("<Configure>", self.draw)
         self.bind("<Button-1>", self.press)
         self.bind("<B1-Motion>", self.drag)
@@ -48,16 +50,36 @@ class Globe(tk.Canvas):
         self.bind("<MouseWheel>", self.scroll)
         self.bind("<Button-3>", self.reset)
 
+    def stop_spin(self):
+        if self.spin_job is not None:
+            self.after_cancel(self.spin_job)
+            self.spin_job = None
+
+    def start_spin(self):
+        self.stop_spin()
+        self.spin_job = self.after(350, self.rotate)
+
+    def rotate(self):
+        self.spin_job = None
+        if not self.winfo_ismapped() or not self.p.a.show_globe:
+            return
+        self.lon = (self.lon + 0.35 / self.zoom + 180) % 360 - 180
+        self.draw()
+        self.spin_job = self.after(60, self.rotate)
+
     def reset(self, e):
+        self.stop_spin()
         self.zoom = 1
         self.lat, self.lon = 22, -62
         self.draw()
 
     def scroll(self, e):
+        self.stop_spin()
         self.zoom = max(1, min(8, self.zoom * (1.25 if e.delta > 0 else 0.8)))
         self.draw()
 
     def press(self, e):
+        self.stop_spin()
         self.origin = (e.x, e.y, self.lat, self.lon)
         self.moved = False
 
@@ -98,7 +120,7 @@ class Globe(tk.Canvas):
         k = hits[0][1]
         self.selected = k
         if len(hits) > 1:
-            menu = tk.Menu(self, tearoff=False, bg="#20232e", fg="white")
+            menu = self.p.menu(self)
             for _, key in hits:
                 menu.add_command(
                     label=self.p.city[key][0] + "    " + self.p.tree.set(key, "status"),
@@ -116,10 +138,13 @@ class Globe(tk.Canvas):
         self.p.a.collapsed.discard(self.p.city[k][1])
         self.p.toggle(k)
         self.center(k)
+        if not self.p.tree.exists(k):
+            return
         self.p.tree.focus(k)
         self.p.tree.see(k)
 
     def center(self, k):
+        self.stop_spin()
         if k in PLACES:
             self.lat, self.lon = PLACES[k]
             self.selected = k

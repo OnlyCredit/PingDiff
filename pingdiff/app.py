@@ -12,17 +12,17 @@ from datetime import timedelta
 from .store import Store, FIELDS, HOSTS, Path, datetime, now, json, csv, export, address
 from . import regions, theme, game, firewall as fw, recorder, zones
 
-BG = "#0b0b0d"
+BG = "#101114"
 PANEL = "#17171b"
-RED = "#ff4556"
+RED = "#ff626e"
 DIM = "#ababba"
 WHITE = "#fafafa"
 PAGES = [
     "Overview",
-    "DMZ",
+    "Servers",
     "Ping history",
     "Server Explorer",
-    "Connections",
+    "Connection log",
     "Firewall",
     "Settings",
     "Servers",
@@ -218,55 +218,53 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
         if not test:
             root.report_callback_exception = self.error
-        nav = tk.Frame(root, bg="#101013", width=200)
-        nav.pack(side="left", fill="y")
-        nav.pack_propagate(False)
-        label(nav, "  //  PINGDIFF", 18, RED, True, "#101013", pady=24)
+        nav = tk.Frame(root, bg=BG, padx=32)
+        nav.pack(fill="x")
+        tk.Label(nav,image=self.theme.art["logo"],bg=BG).pack(side="left",padx=(0,9))
+        tk.Label(nav,text="PINGDIFF",fg=WHITE,bg=BG,font=("Bahnschrift",16,"bold")).pack(side="left",padx=(0,32))
         self.buttons = [None] * len(PAGES)
-        for i in (7, 4, 1, 6):
-            name = PAGES[i]
-            if i in (7, 6):
-                label(
-                    nav,
-                    "     " + ("WORKSPACE" if i == 7 else "SYSTEM"),
-                    9,
-                    DIM,
-                    True,
-                    "#101013",
-                    pady=9,
-                )
+        for i in (7, 6):
+            tab = tk.Frame(nav, bg=BG, pady=0)
+            tab.pack(side="left", padx=9)
             b = tk.Button(
-                nav,
-                text="   " + name,
+                tab,
+                text=PAGES[i],
                 command=lambda i=i: self.go(i),
-                font=("Segoe UI", 11, "bold"),
-                anchor="w",
+                font=("Segoe UI Semibold", 11),
                 relief="flat",
                 bd=0,
                 cursor="hand2",
-                activebackground="#412027",
+                activebackground=BG,
                 activeforeground=WHITE,
+                padx=4,
+                pady=17,
+                highlightthickness=0,
             )
-            b.pack(fill="x", ipady=10, padx=10, pady=2)
+            b.pack(pady=(0, 3))
             self.buttons[i] = b
+        tk.Frame(root, bg="#2b2d32", height=1).pack(fill="x")
         self.stopping = False
         self.exit_after_stop = False
         self.auto_session = False
         self.watch_busy = False
         self.manual_pause = False
         self.collapsed = None
-        self.group_countries = True
+        self.group_countries = False
         self.last_apply = ""
-        self.show_globe = True
+        self.show_globe = False
         self.update_info = None
         self.updating = False
         self.update_button = t.Button(
             nav, command=self.get_update, style="Accent.TButton"
         )
-        self.ind = label(nav, "     ●   Idle", 10, DIM, True, "#101013", pady=15)
-        self.status = label(root, "", 10, DIM, padx=24, pady=8)
+        self.ind = tk.Label(
+            nav, text="", bg=BG, fg=DIM, font=("Segoe UI", 10, "bold"), cursor="hand2"
+        )
+        self.ind.pack(side="right")
+        self.ind.bind("<Button-1>", lambda _: self.go(4))
+        self.status = label(root, "", 9, DIM, padx=32, pady=2)
         self.status.pack_configure(side="bottom")
-        self.page = t.Frame(root, padding=(26, 15, 26, 0))
+        self.page = t.Frame(root, padding=(32, 13, 32, 0))
         self.page.pack(fill="both", expand=True)
         self.go(7)
         if not test:
@@ -315,45 +313,48 @@ class App:
         threading.Thread(target=run, daemon=True).start()
 
     def go(self, i, advanced=False):
+        if i == 1:
+            i=7
         self.active = i
+        if self.rec and not self.stopping and i != 7:
+            self.ind.config(
+                text="●  Live"
+                if self.rec.running and not self.rec.error
+                else "●  Live paused"
+            )
         for j, b in enumerate(self.buttons):
             if b is None:
                 continue
-            b.config(bg="#461820" if i == j else "#101013", fg=WHITE if i == j else DIM)
+            selected = j == (6 if i in (0, 2, 3, 4, 5) else i)
+            b.config(bg=BG, fg=WHITE if selected else DIM)
+            b.master.config(bg=RED if selected else BG)
         for w in self.page.winfo_children():
             w.destroy()
-        label(
-            self.page,
-            "PINGDIFF     /     SERVERS"
-            if i == 7
-            else "PINGDIFF     /     "
-            + ("SETTINGS" if i in (0, 2, 3, 5, 6) else "WORKSPACE"),
-            9,
-            RED,
-            True,
-        )
         header = t.Frame(self.page)
-        header.pack(fill="x")
-        h = label(header, PAGES[i], 23, WHITE, True)
+        header.pack(fill="x", pady=(0, 10))
+        self.page_header = header
+        if i==7:
+            tk.Label(header,bg=BG,image=self.theme.art["wave"],bd=0).place(relx=.39,rely=.5,anchor="center")
+            header.configure(height=72)
+            header.pack_propagate(False)
+        title_row=header
+        if i==7:
+            title_row=t.Frame(header)
+            title_row.pack(side="left",anchor="n")
+            t.Label(header,text="Compare ping and choose which servers to allow.",style="Muted.TLabel").place(x=2,y=48)
+        tk.Label(
+            title_row, text=PAGES[i], font=("Bahnschrift", 25, "bold"), bg=BG, fg=WHITE
+        ).pack(side="left")
         if i == 7:
-            self.fire_badge = tk.Label(header, bg=BG, font=("Segoe UI", 10, "bold"))
-            self.fire_badge.place(relx=1, rely=0.5, anchor="e")
-        for n, color in enumerate(("#929299", "#c6c6cf", WHITE)):
-            self.root.after(
-                n * 40,
-                lambda color=color: h.config(fg=color) if h.winfo_exists() else None,
-            )
+            self.fire_badge = tk.Label(title_row, bg=BG, font=("Segoe UI", 10))
+            self.fire_badge.pack(side="left", padx=16)
         if not self.busy:
-            self.status.config(
-                text="Local storage    •    "
-                + ("Administrator" if self.is_admin else "Standard user")
-                + "    •    Selection cannot force matchmaking."
-            )
+            self.status.config(text="")
         if not hasattr(self, "walltext"):
             self.walltext = tk.StringVar(value="Unchecked")
         [
             self.home,
-            self.dmz if advanced else self.quiet_page,
+            self.select_locations,
             self.multi,
             self.explorer,
             self.connections,
@@ -367,7 +368,6 @@ class App:
 
     def home(self):
         s = self.s
-        d = s.rank()
         m = s.rows(
             "select * from latency where mean is not null and method=?",
             s.get("method", "TCP 443"),
@@ -375,13 +375,6 @@ class App:
         f = bar(self.page)
         for i, (name, value, sub) in enumerate(
             [
-                (
-                    "DMZ   /   " + s.map_name().upper(),
-                    d[0][0] if d else "No reports",
-                    f"{d[0][7]}% quiet • {d[0][4]} reports"
-                    if d
-                    else "Log observed players",
-                ),
                 (
                     "LOWEST MEAN",
                     m[0][0] if m else "No replies",
@@ -455,161 +448,6 @@ class App:
         self.go(7)
         self.picker.q.set(city)
 
-    def maps(self, advanced=False):
-        f = bar(self.page)
-
-        def choose(name):
-            if name != self.s.map_name():
-                self.s.set("dmzmap", name)
-                self.go(1, advanced)
-
-        for name in ("Hajin", "X01"):
-            btn(f, name, lambda name=name: choose(name), name == self.s.map_name())
-        if self.s.rows("select 1 from dmz where map_name='Unassigned' limit 1"):
-            btn(f, "Older reports", self.older_reports)
-        label(
-            f,
-            "   "
-            + self.s.map_name()
-            + "    •    Reports and rankings for this map only",
-        )
-
-    def older_reports(self):
-        w = tk.Toplevel(self.root)
-        self.theme.window(w)
-        w.title("Older DMZ reports • Unassigned")
-        w.geometry("860x510")
-        w.grab_set()
-        label(
-            w,
-            "  Select reports only if you remember the map. Unassigned reports stay out of both rankings.",
-        )
-        f = bar(w)
-
-        def assign(name):
-            ids = [row[0] for row in g.selected()]
-            if not msg.askyesno(
-                "Assign map", f"Assign {len(ids)} selected reports to {name}?", parent=w
-            ):
-                return
-            with self.s.db:
-                self.s.db.executemany(
-                    "update dmz set map_name=? where rowid=? and map_name='Unassigned'",
-                    [(name, i) for i in ids],
-                )
-            w.destroy()
-            self.s.set("dmzmap", name)
-            self.go(1)
-
-        for name in ("Hajin", "X01"):
-            btn(f, "Assign to " + name, lambda name=name: assign(name))
-        g = Grid(
-            w,
-            "ID|Observed|City|Country|Region|Provider|Players",
-            self.s.rows(
-                "select rowid,stamp,city,country,region,provider,players from dmz where map_name='Unassigned' order by rowid desc"
-            ),
-        )
-        g.w.configure(displaycolumns=("1", "2", "3", "4", "5", "6"))
-
-    def quiet_page(self):
-        s = self.s
-        limit = int(s.get("threshold", 3))
-        self.maps()
-        label(
-            self.page,
-            f"Pick a city and enter the other players you saw. A quiet lobby has {limit} or fewer. Live player counts are unavailable.",
-        )
-        places = {
-            name: (cc, dict(regions.REGIONS).get(reg, ""))
-            for reg, name, cc in regions.LOCATIONS.values()
-            if reg != "other"
-        }
-        for name, cc, reg in s.rows(
-            "select distinct city,country,region from catalog where city!=''"
-        ):
-            places.setdefault(name, (cc, reg))
-        for name, cc, reg in s.rows("select distinct city,country,region from dmz"):
-            places.setdefault(name, (cc, reg))
-        f = bar(self.page)
-        q = field(f, "Find a city", width=20)
-        players = field(f, "Players seen", width=12)
-        actions = t.Frame(f)
-        actions.pack(side="left", pady=(19, 0))
-        btn(actions, "Save lobby", lambda: save(), True)
-        btn(actions, "Show in server list", lambda: self.open_location(chosen()))
-        btn(actions, "History & options", lambda: self.go(1, True))
-        note = label(self.page, "", 11, WHITE, True)
-        g = self.quiet_grid = Grid(
-            self.page,
-            "City|Region|Lobbies logged|Quiet lobbies|Quiet share|Avg players",
-        )
-
-        def draw(*_):
-            stats = {
-                city: (n, k, avg)
-                for city, n, k, avg in s.rows(
-                    "select city,count(*),sum(players<=?),round(avg(players),1) from dmz where map_name=? group by city",
-                    limit,
-                    s.map_name(),
-                )
-            }
-            rows = []
-            for name, (cc, reg) in places.items():
-                if q.get().strip().lower() not in f"{name} {cc} {reg}".lower():
-                    continue
-                n, k, avg = stats.get(name, (0, 0, None))
-                rows.append(
-                    (name, reg, n, k if n else None, f"{k / n:.0%}" if n else None, avg)
-                )
-            rows.sort(
-                key=lambda r: (
-                    not r[2],
-                    -r[3] / r[2] if r[2] else 0,
-                    r[5] or 0,
-                    -r[2],
-                    r[0],
-                )
-            )
-            g.fill(rows)
-            if rows:
-                g.w.selection_set("0")
-            note.config(
-                text=(
-                    f"Highest quiet share here    •    {rows[0][0]}    /    {rows[0][3]} of {rows[0][2]} lobbies"
-                    if rows and rows[0][2]
-                    else "Choose a city below to log your first lobby here."
-                    if rows
-                    else "No matching city."
-                )
-            )
-
-        def chosen():
-            return g.selected()[0][0]
-
-        def save():
-            name = chosen()
-            value = players.get().strip()
-            if not value.isdecimal() or len(value) > 4:
-                raise ValueError("Enter a player count, such as 0 or 3.")
-            cc, reg = places[name]
-            with s.db:
-                s.db.execute(
-                    "insert into dmz(city,country,region,provider,players,stamp,map_name) values(?,?,?,?,?,?,?)",
-                    (name, cc, reg, "", int(value), now(), s.map_name()),
-                )
-            players.set("")
-            draw()
-            idx = str(next(i for i, r in enumerate(g.data) if r[0] == name))
-            g.w.selection_set(idx)
-            g.w.see(idx)
-            self.status.config(
-                text=f"Saved    •    {s.map_name()}    /    {name}    /    {value} players"
-            )
-
-        q.trace_add("write", draw)
-        draw()
-
     def test_cities(self):
         from concurrent.futures import ThreadPoolExecutor
 
@@ -621,13 +459,13 @@ class App:
                 return city, host, [], "Network error"
 
         def work():
-            with ThreadPoolExecutor(max_workers=4) as pool:
+            with ThreadPoolExecutor(max_workers=8) as pool:
                 return list(pool.map(probe, HOSTS.items()))
 
         def done(results):
+            self.s.measure_many(results, "TCP 443")
             self.times = {}
             for city, host, samples, error in results:
-                self.s.measure(city, host, samples, error, method="TCP 443")
                 ok = [x for x in samples if x is not None]
                 self.times[city] = sum(ok) / len(ok) if ok else None
             if self.active == 7:
@@ -658,100 +496,6 @@ class App:
             else location or "Unmapped"
         )
         return f"{stamp[-8:]}  {result}  {proto.upper()}  {endpoint}:{port}   •   {hint[:38]}   •   {count} event{'s' if count != 1 else ''}"
-
-    def dmz(self):
-        btn(bar(self.page), "‹ Back to quiet lobbies", lambda: self.go(1))
-        s = self.s
-        self.maps(True)
-        places = {
-            city: (c, dict(regions.REGIONS).get(r, r))
-            for r, city, c in regions.LOCATIONS.values()
-        }
-        f = bar(self.page)
-        city = field(f, "City", s.get("dmzcity." + s.map_name()), sorted(places), 20)
-        country = field(f, "Country", width=9)
-        region = field(f, "Region", width=15)
-        provider = field(f, "Provider", width=13)
-        players = field(f, "Players seen", width=10)
-
-        def auto(*_):
-            c, r = places.get(city.get(), ("", ""))
-            country.set(c)
-            region.set(r)
-
-        city.trace_add("write", auto)
-        auto()
-
-        def record():
-            n = int(players.get())
-            if not city.get().strip() or n < 0:
-                raise ValueError("Enter a city and a nonnegative player count.")
-            with s.db:
-                s.db.execute(
-                    "insert into dmz(city,country,region,provider,players,stamp,map_name) values(?,?,?,?,?,?,?)",
-                    (
-                        *[v.get().strip() for v in (city, country, region, provider)],
-                        n,
-                        now(),
-                        s.map_name(),
-                    ),
-                )
-            players.set("")
-            refresh()
-
-        def prefer():
-            s.set("dmzcity." + s.map_name(), city.get().strip())
-            self.go(1)
-
-        f = bar(self.page)
-        btn(f, "+  Record observation", record, True)
-        btn(f, "Prefer city", prefer)
-        btn(f, "Local clocks", self.clocks)
-        btn(f, "Set quiet threshold", lambda: self.number("threshold", 0, 150, 3))
-        label(
-            f,
-            "    Quiet ≤ "
-            + str(s.get("threshold", 3))
-            + " players    /    Preferred   "
-            + (s.get("dmzcity." + s.map_name()) or "—"),
-        )
-        f = bar(self.page)
-        filters = [
-            field(f, "Filter " + k, width=18) for k in ["region", "country", "provider"]
-        ]
-        rank = Grid(
-            self.page,
-            "City|Country|Region|Provider|Reports|Empty|Quiet|Quiet %|Mean|Last seen",
-            height=4,
-        )
-        label(self.page, "Observation history    /    Local time", 11, WHITE, True)
-        history = Grid(
-            self.page, "Observed|City|Country|Region|Provider|Players", height=3
-        )
-
-        def refresh(*_):
-            values = [v.get() for v in filters]
-            rank.fill(s.rank(values))
-            history.fill(
-                s.rows(
-                    "select stamp,city,country,region,provider,players from dmz where map_name=? and region like ? and country like ? and provider like ? order by rowid desc",
-                    s.map_name(),
-                    *["%" + v + "%" for v in values],
-                )
-            )
-
-        for v in filters:
-            v.trace_add("write", refresh)
-
-        def choose(e):
-            a, b, c, d = rank.selected()[0][:4]
-            city.set(a)
-            country.set(b)
-            region.set(c)
-            provider.set(d)
-
-        rank.w.bind("<Double-1>", choose)
-        refresh()
 
     def number(self, key, lo, hi, default):
         n = ask.askinteger(
@@ -1548,10 +1292,10 @@ class App:
     def connections(self):
         label(
             self.page,
-            "Windows events for cod.exe and its folder. A connection may be a game, sign-in or other service.",
+            "Use Start Live to record game connections. This log also includes sign-ins and background services.",
         )
         f = bar(self.page)
-        btn(f, "Stop recording" if self.rec else "Start recording", self.toggle, True)
+        btn(f, "Stop Live" if self.rec else "Start Live", self.toggle, True)
         btn(f, "Frequent addresses", self.frequencies)
         btn(f, "COD checks", self.connection_check)
         btn(f, "Export", lambda: self.loggrid.save())
@@ -1671,7 +1415,7 @@ class App:
                 self.ind.config(text="     ●   Retry Stop Live", fg=RED)
                 raise error
             self.rec = None
-            self.ind.config(text="     ●   Idle", fg=DIM)
+            self.ind.config(text="", fg=DIM)
             if self.exit_after_stop:
                 self.exit_after_stop = False
                 self.close()
@@ -1809,7 +1553,7 @@ class App:
     def wall(self):
         label(
             self.page,
-            "Outbound UDP    /    A block can disconnect you and cost DMZ equipment. Only apply changes between matches.",
+            "Outbound UDP    /    Apply changes between matches to avoid disconnecting.",
             10,
             RED,
             True,
@@ -1909,7 +1653,7 @@ class App:
         w.grab_set()
         label(
             w,
-            "   Updates changed PingDiff rules on all profiles. Blocking can disconnect you and lose DMZ equipment.",
+            "   Changing servers during a match may disconnect you. Apply between matches. Changes affect all network profiles.",
             10,
             RED,
             True,
@@ -2052,7 +1796,7 @@ class App:
             self.update_info = info
             if info:
                 self.update_button.config(text="Update to " + info[0])
-                self.update_button.pack(side="bottom", fill="x", padx=10, pady=8)
+                self.update_button.pack(side="right", padx=14, pady=8)
                 if manual:
                     self.status.config(
                         text="Update available. Choose Update in the sidebar."
@@ -2119,6 +1863,7 @@ class App:
     def settings(self):
         tools = bar(self.page)
         for title, page in [
+            ("Connection log", 4),
             ("Firewall", 5),
             ("Explorer", 3),
             ("Diagnostics", 0),

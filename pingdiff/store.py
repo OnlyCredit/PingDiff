@@ -260,28 +260,35 @@ class Store:
         )
 
     def measure(self, city, host, samples, error="", method="ICMP"):
+        self.measure_many([(city, host, samples, error)], method)
+
+    def measure_many(self, results, method):
+        with self.db:
+            self.db.executemany(
+                "insert into mp values(?,?,?,?,?,?,?,?,?,?)",
+                (self.measurement(*row, method) for row in results),
+            )
+
+    @staticmethod
+    def measurement(city, host, samples, error, method):
         ok = [x for x in samples if x is not None]
         jitter = (
             statistics.mean(abs(a - b) for a, b in zip(ok, ok[1:]))
             if len(ok) > 1
             else None
         )
-        with self.db:
-            self.db.execute(
-                "insert into mp values(?,?,?,?,?,?,?,?,?,?)",
-                (
-                    city,
-                    host,
-                    now(),
-                    statistics.mean(ok) if ok else None,
-                    min(ok, default=None),
-                    max(ok, default=None),
-                    jitter,
-                    100 * (1 - len(ok) / len(samples)) if samples else None,
-                    error or ("Reply" if ok else "No reply"),
-                    method,
-                ),
-            )
+        return (
+            city,
+            host,
+            now(),
+            statistics.mean(ok) if ok else None,
+            min(ok, default=None),
+            max(ok, default=None),
+            jitter,
+            100 * (1 - len(ok) / len(samples)) if samples else None,
+            error or ("Reply" if ok else "No reply"),
+            method,
+        )
 
     def find(self, ip):
         if self.index is None:

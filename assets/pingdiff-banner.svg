@@ -18,6 +18,6 @@
  <g font-family="DejaVu Sans, sans-serif">
  <text x="57" y="62" font-size="17" font-weight="bold" fill="#ff6175" letter-spacing="4">CALL OF DUTY  /  WINDOWS</text>
  <text x="50" y="164" font-size="100" letter-spacing="-5" font-weight="900" fill="#fafafa">PING<tspan fill="#ff3855">DIFF</tspan></text>
- <text x="57" y="217" font-size="23" fill="#d5d2dd">Server selection   ·   Latency tests   ·   DMZ tracking</text>
+ <text x="57" y="217" font-size="23" fill="#d5d2dd">Server filters   ·   Ping tests   ·   Live connections</text>
  </g>
 </g></svg>

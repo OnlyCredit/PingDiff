@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, ".")
 from pingdiff.app import App, tk
-from pingdiff.selector import simpledialog
+from pingdiff.selector import popover
 
 with tempfile.TemporaryDirectory() as folder:
     r = tk.Tk()
@@ -16,13 +16,17 @@ with tempfile.TemporaryDirectory() as folder:
     a.go(7)
     r.geometry("1100x660+20000+20000")
     r.update()
-    assert sum(bool(b) for b in a.buttons) == 4
+    assert sum(bool(b) for b in a.buttons) == 2
+    a.go(4)
+    r.update()
+    assert a.active==4 and a.buttons[4] is None
+    a.go(7)
     p = a.picker
     p.pin("us-iowa")
     p.only("us-iowa")
     assert len(p.edits) == len(p.city) - 1 and "us-iowa" not in p.edits
     assert p.globe.selected == "us-iowa"
-    with patch.object(simpledialog, "askstring", return_value="Iowa only"):
+    with patch.object(popover, "askstring", return_value="Iowa only"):
         p.save_preset()
     p.reset()
     a.go(6)

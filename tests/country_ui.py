@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, ".")
 from pingdiff.app import App, tk, fw
+from pingdiff.popover import Menu
 
 with tempfile.TemporaryDirectory() as folder:
     r = tk.Tk()
@@ -55,13 +56,17 @@ with tempfile.TemporaryDirectory() as folder:
         def choose(menu, *args):
             menu.invoke("Only this country")
 
-        with patch.object(tk.Menu, "tk_popup", choose):
+        with patch.object(Menu, "tk_popup", choose):
             p.tree.event_generate("<Button-3>", x=x + w // 2, y=y + h // 2)
             r.update()
         if errors:
             raise errors[0]
 
     wait(200)
+    assert not a.group_countries
+    p.grouped.set(True)
+    p.grouping()
+    r.update()
     assert not p.tree.exists("@CL") and p.tree.parent("cl-santiago") == ""
     assert all(
         len(p.countries[x[1:]]) > 1 for x in p.tree.get_children() if x.startswith("@")
