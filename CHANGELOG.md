@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.2]
+
+- Skip unchanged rules and update eligible address lists in place.
+- Keep existing address batches stable and skip redundant writes.
+- Retain snapshot backups and limit rollback to affected rule names.
+
 ## [3.4.1]
 
 - Stop Live in the background, retain the recorder if stopping fails and prevent conflicting firewall previews.

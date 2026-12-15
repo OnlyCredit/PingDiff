@@ -20,6 +20,8 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 
 *Example with simulated game activity, ping results and rules. The gold ring marks the latest mapped game event. A blocked attempt can appear here too.*
 
+**Faster Apply** keeps unchanged rules in place. PingDiff checks for changes since the preview, saves a backup before writing, and attempts to restore affected rules on failure. The time needed depends on the selection and your PC.
+
 ## ⭐ Shortcuts
 
 **Want to try Iowa only?** Right-click Iowa in the city list, choose **Only this server**, then **Review & apply**. This stages blocks for the other listed locations. Shared ranges, unlisted servers and matchmaking can affect the result.

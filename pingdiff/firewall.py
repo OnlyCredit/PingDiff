@@ -81,8 +81,23 @@ ConvertTo-Json -InputObject @($a|Sort-Object name) -Depth 5 -Compress
 WRITE = (
     READ
     + r"""
-foreach($x in $r){$x | Remove-NetFirewallRule}
+$targets=@{}
+foreach($name in $d.changed){$targets[[string]$name]=$true}
+$updates=@{}
+foreach($name in $d.updateNames){$updates[[string]$name]=$true}
+$existing=@{}
+$delete=@(foreach($x in $r){
+    $key=[string]$x.DisplayName
+    if($updates.ContainsKey($key)){$existing[$key]=$x}
+    elseif($targets.ContainsKey($key)){$x}
+})
+if($delete.Count){$delete | Remove-NetFirewallRule}
 foreach($x in $d.rules){
+    $key=[string]$x.name
+    if($existing.ContainsKey($key)){
+        Set-NetFirewallRule -InputObject $existing[$key] -Action $x.action -Enabled $x.enabled -RemoteAddress ([string[]]$x.ips)
+        continue
+    }
     New-NetFirewallRule -PolicyStore PersistentStore -DisplayName $x.name -Group PingDiff -Direction Outbound -Protocol UDP -Action $x.action -Program $x.program -Profile Any -Enabled $x.enabled -RemoteAddress ([string[]]$x.ips) | Out-Null
 }
 'true'
@@ -223,12 +238,13 @@ def norm(s):
 
 
 def plan(old, action, addresses, program):
-    ips = sorted(set(map(norm, addresses)))
+    selected = set(map(norm, addresses))
+    ips = sorted(selected)
     if not ips:
         raise ValueError("Choose IP addresses or networks")
     out = []
     for rule in old:
-        keep = [ip for ip in rule["ips"] if norm(ip) not in ips]
+        keep = [ip for ip in rule["ips"] if norm(ip) not in selected]
         if keep:
             out.append(dict(rule, ips=keep))
     i = 1
@@ -247,6 +263,48 @@ def plan(old, action, addresses, program):
     return out
 
 
+def changes(old, new):
+    """Group by display name because Windows can store duplicates under one name."""
+    from collections import Counter, defaultdict
+
+    def index(rows):
+        groups = defaultdict(Counter)
+        for row in rows:
+            name = row["name"]
+            if not re.fullmatch(r"PingDiff .+ #\d+", name, re.I):
+                raise ValueError("Unexpected managed rule name")
+            signature = (
+                name,
+                row["program"],
+                row["action"],
+                row["enabled"],
+                tuple(sorted(map(norm, row["ips"]))),
+            )
+            groups[name.lower()][signature] += 1
+        return groups
+
+    before, after = index(old), index(new)
+    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+    return tuple(
+        [r for r in rows if r["name"].lower() in changed] for rows in (old, new)
+    )
+
+
+def update_names(removed, added):
+    """Only edit a unique, same-program rule in place."""
+    from collections import Counter
+
+    before = Counter(r["name"].lower() for r in removed)
+    after = Counter(r["name"].lower() for r in added)
+    programs = {r["name"]: r["program"] for r in removed}
+    return [
+        r["name"]
+        for r in added
+        if before[r["name"].lower()] == after[r["name"].lower()] == 1
+        and programs.get(r["name"]) == r["program"]
+    ]
+
+
 def apply(store, old, new, read=current, write=ps):
     for x in old + new:
         if (
@@ -259,13 +317,18 @@ def apply(store, old, new, read=current, write=ps):
             norm(ip)
     if read() != old:
         raise RuntimeError("Rules changed. Refresh and preview again.")
+    removed, added = changes(old, new)
+    if not removed and not added:
+        return
+    names = sorted({r["name"] for r in removed + added})
+    updates = update_names(removed, added)
     with store.db:
         store.db.execute("insert into snapshots values(?,?)", (now(), json.dumps(old)))
     try:
-        write(WRITE, dict(rules=new))
+        write(WRITE, dict(changed=names, updateNames=updates, rules=added))
     except Exception:
         try:
-            write(WRITE, dict(rules=old))
+            write(WRITE, dict(changed=names, updateNames=updates, rules=removed))
         except Exception as err:
             raise RuntimeError(
                 "Rollback failed. Check Firewall and Restore previous. " + str(err)

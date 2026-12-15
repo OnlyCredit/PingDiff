@@ -1887,6 +1887,11 @@ class App:
             self.status.config(text="Stop Live and wait for background tasks before applying changes.")
             return
         old = self.rules
+        if not view:
+            removed, added = fw.changes(old, new)
+            if not removed and not added:
+                msg.showinfo("PingDiff", "These rules already match. No firewall changes needed.")
+                return
         w = tk.Toplevel(self.root)
         self.theme.window(w)
         w.geometry("860x610")
@@ -1894,7 +1899,7 @@ class App:
         w.grab_set()
         label(
             w,
-            "   Replaces managed PingDiff rules on all profiles. Blocking can disconnect you and lose DMZ equipment.",
+            "   Updates changed PingDiff rules on all profiles. Blocking can disconnect you and lose DMZ equipment.",
             10,
             RED,
             True,
@@ -1907,9 +1912,13 @@ class App:
                 raise ValueError("Run as administrator to apply.")
             w.destroy()
             self.rules = None
-            self.rule_message = "Refresh to verify changes"
+            self.writing = True
+            self.rule_message = "Applying firewall changes…"
             self.walltext.set("Unchecked")
-            self.go(7 if locations else 5)
+            if locations:
+                self.picker.sync()
+            else:
+                self.go(5)
 
             def apply():
                 import sqlite3
@@ -1926,13 +1935,10 @@ class App:
                 self.refresh_rules()
 
             def success(_):
-                if locations:
-                    self.location_edits.clear()
-                    self.go(7)
+                # The verified refresh clears completed edits and keeps newer choices.
                 recheck()
 
-            self.writing = True
-            self.job(apply, success, "Applying outbound rules …", on_error=recheck)
+            self.job(apply, success, f"Applying changes… {len(old)-len(removed)} rules unchanged", on_error=recheck)
 
         f = bar(w)
         btn(f, "Close", w.destroy)

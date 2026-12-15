@@ -34,17 +34,19 @@ def make_plan(old, path, block, release):
         raise ValueError(
             "Two locations share an address with conflicting changes. Review their ranges in Explorer."
         )
-    changed = release | block
+    pending = set(block)
     result = []
     for rule in old:
         if not scoped(rule, path):
             result.append(rule)
             continue
-        keep = [x for x in rule["ips"] if fw.norm(x) not in changed]
+        # Keep already-blocked networks in their original batch.
+        keep = [x for x in rule["ips"] if fw.norm(x) not in release]
+        pending.difference_update(map(fw.norm, keep))
         if keep:
             result.append(dict(rule, ips=keep))
     names = {r["name"] for r in result}
-    ips = sorted(block)
+    ips = sorted(pending)
     n = 1
     for i in range(0, len(ips), 500):
         while f"PingDiff Locations #{n}" in names:
@@ -578,7 +580,7 @@ class Selector:
             self.copy_error.pack(side="right", ipady=5, padx=4, before=self.summary)
         else:
             self.copy_error.pack_forget()
-        if self.a.rules is None and not self.a.checking:
+        if self.a.rules is None and not self.a.checking and not self.a.writing:
             self.retry.pack(side="right", ipady=5, padx=4, before=self.summary)
         else:
             self.retry.pack_forget()
