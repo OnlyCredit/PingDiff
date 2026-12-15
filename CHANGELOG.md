@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.4.0]
+
+- Simplify navigation to Servers, Connections, DMZ and Settings.
+- Add Only this server, favorites, saved presets, city reports and night markers.
+- Detect game installations on first use and offer optional Auto Live.
+- Expand provider tests to 49 locations including Iowa.
+- Verify and install updates in place when Windows allows.
+
 ## [3.3.1]
 
 - Open the globe beside the server list on startup.

@@ -1,5 +1,7 @@
 """Location checklist. Changes remain local until the firewall preview is confirmed."""
 
+import json
+from tkinter import simpledialog
 from collections import defaultdict
 from pathlib import Path
 
@@ -84,6 +86,8 @@ class Selector:
             key = "extra-" + name + "-" + cc
             self.city[key] = (name, cc)
             self.groups["other"].append(key)
+        self.favorites = set(json.loads(self.s.get("pinned", "[]")))
+        self.presets = json.loads(self.s.get("presets", "{}"))
         self.build()
         self.sync()
 
@@ -95,10 +99,13 @@ class Selector:
             ("Block All", lambda: self.bulk(True)),
             ("Unblock All", lambda: self.bulk(False)),
             ("Test Ping", self.a.test_cities),
-            ("COD error?", self.a.connection_check),
+            ("Presets", self.preset_menu),
             ("Stop Live" if self.a.rec else "Start Live", self.a.toggle),
         ]:
-            t.Button(f, text=title, command=fn).pack(side="left", padx=(0, 8), ipady=4)
+            button = t.Button(f, text=title, command=fn)
+            button.pack(side="left", padx=(0, 8), ipady=4)
+            if title == "Presets":
+                self.preset_button = button
         self.map_button = t.Button(f, text="Globe", command=self.toggle_map)
         self.map_button.pack(side="left", ipady=4)
         self.info = t.Frame(p)
@@ -190,6 +197,8 @@ class Selector:
         w.configure(yscrollcommand=scroll.set)
         w.pack(fill="both", expand=True)
         w.bind("<Button-1>", self.click)
+        w.bind("<Button-3>", self.context)
+        w.bind("<Shift-F10>", self.context)
         w.bind("<space>", self.keyboard)
         w.bind("<Return>", self.keyboard)
         self.display_map()
@@ -199,6 +208,144 @@ class Selector:
         for k in self.tree.get_children():
             if k in self.city:
                 self.tree.set(k, "time", self.local(k))
+                self.tree.item(k, text=self.title(k))
+
+    def title(self, k):
+        return (
+            "   "
+            + ("★ " if k in self.favorites else "")
+            + self.city[k][0]
+            + ("  ☾" if zones.is_quiet(k) else "")
+        )
+
+    def pin(self, k):
+        self.favorites.symmetric_difference_update({k})
+        self.s.set("pinned", json.dumps(sorted(self.favorites)))
+        self.refresh(True)
+
+    def stage(self, choices):
+        if not choices.keys() & self.city.keys():
+            raise ValueError("This preset no longer matches the catalog.")
+        self.edits.clear()
+        for key, want in choices.items():
+            if key in self.city and (
+                not self.known or self.current[key] != ("on" if want else "off")
+            ):
+                self.edits[key] = want
+        self.q.set("")
+        self.refresh(True)
+
+    def only(self, k):
+        self.stage({key: key != k for key in self.city})
+        self.tree.focus(k)
+        self.tree.see(k)
+        self.globe.center(k)
+        self.note.config(
+            text="Keeping " + self.city[k][0] + " open. Review before applying."
+        )
+
+    def save_preset(self):
+        if not self.known and len(self.edits) != len(self.city):
+            raise ValueError(
+                "Choose cod.exe and wait for the firewall check before saving."
+            )
+        if any(self.current[k] == "part" and k not in self.edits for k in self.city):
+            raise ValueError(
+                "Choose block or unblock for partially blocked locations first."
+            )
+        name = (
+            simpledialog.askstring(
+                "Save preset", "Name this selection", parent=self.a.root
+            )
+            or ""
+        ).strip()
+        if not name:
+            return
+        if len(name) > 36:
+            raise ValueError("Use a name up to 36 characters.")
+        if name in self.presets and not messagebox.askokcancel(
+            "Replace preset", f"Replace {name}?"
+        ):
+            return
+        self.presets[name] = {
+            k: self.edits.get(k, self.current[k] == "on") for k in self.city
+        }
+        self.s.set("presets", json.dumps(self.presets))
+
+    def forget_preset(self, name):
+        if messagebox.askokcancel("Delete preset", f"Delete {name}?"):
+            del self.presets[name]
+            self.s.set("presets", json.dumps(self.presets))
+
+    def menu(self, parent):
+        return tk.Menu(
+            parent,
+            tearoff=False,
+            bg="#20232e",
+            fg="white",
+            activebackground="#87283b",
+            font=("Segoe UI", 10),
+        )
+
+    def preset_menu(self):
+        m = self.menu(self.tree)
+        m.add_command(label="Save current selection…", command=self.save_preset)
+        if self.presets:
+            m.add_separator()
+            delete = self.menu(m)
+            for name, choices in sorted(self.presets.items()):
+                m.add_command(label=name, command=lambda c=choices: self.stage(c))
+                delete.add_command(
+                    label=name, command=lambda n=name: self.forget_preset(n)
+                )
+            m.add_separator()
+            m.add_cascade(label="Delete preset", menu=delete)
+        button = self.preset_button
+        try:
+            m.tk_popup(
+                button.winfo_rootx(), button.winfo_rooty() + button.winfo_height()
+            )
+        finally:
+            m.destroy()
+
+    def context(self, event):
+        k = self.tree.identify_row(event.y) if event.num == 3 else self.tree.focus()
+        if k not in self.city:
+            return "break"
+        self.tree.focus(k)
+        self.tree.see(k)
+        self.globe.center(k)
+        name = self.city[k][0]
+        m = self.menu(self.tree)
+        m.add_command(label="Only this server", command=lambda: self.only(k))
+        m.add_command(
+            label="Remove favorite" if k in self.favorites else "★  Add favorite",
+            command=lambda: self.pin(k),
+        )
+        m.add_separator()
+        stats = dict(
+            self.s.rows(
+                "select outcome,count(*) from attempts where city=? group by outcome",
+                name,
+            )
+        )
+        m.add_command(
+            label=f"{stats.get('Connected', 0)} connected   ·   {stats.get('COD error', 0)} failed",
+            state="disabled",
+        )
+        m.add_command(
+            label="History & report COD result…",
+            command=lambda: self.a.connection_check(name),
+        )
+        x, y, w, h = self.tree.bbox(k)
+        try:
+            m.tk_popup(
+                event.x_root if event.num == 3 else self.tree.winfo_rootx() + x + 20,
+                self.tree.winfo_rooty() + y + h,
+            )
+        finally:
+            m.destroy()
+        return "break"
 
     def local(self, k):
         stamp = zones.local_time(k)
@@ -295,6 +442,7 @@ class Selector:
         k = self.tree.focus()
         if k in self.city:
             self.toggle(k)
+            self.globe.center(k)
         return "break"
 
     def toggle(self, k):
@@ -348,18 +496,23 @@ class Selector:
             self.fast.pack_forget()
         self.best.config(
             text=(
-                f"Fastest provider   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms      •      {len(ranked)} cities replied"
+                f"Fastest provider   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms      •      Right-click a city for options"
                 if ranked
                 else "No provider replies. Try Test Ping again."
                 if self.a.times
-                else "Click a location to block it. Test Ping sorts responding cities fastest first."
+                else "Click to block   •   Right-click for favorites, history or only this server   •   ☾  2–7 AM"
             )
         )
         order = [
             (k, self.regions[reg]) for reg, keys in self.groups.items() for k in keys
         ]
         priority = {k: i for i, (_, _, k) in enumerate(ranked)}
-        order.sort(key=lambda x: priority.get(x[0], len(priority)))
+        order.sort(
+            key=lambda x: (
+                x[0] not in self.favorites,
+                priority.get(x[0], len(priority)),
+            )
+        )
         for k, region in order:
             name, cc = self.city[k]
             if query not in f"{name} {cc} {region}".casefold():
@@ -389,7 +542,7 @@ class Selector:
                 "",
                 "end",
                 iid=k,
-                text="   " + name,
+                text=self.title(k),
                 image=self.a.theme.boxes[state],
                 values=(region, cc, ping, self.local(k), status),
                 tags=(tag,),

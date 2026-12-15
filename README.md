@@ -9,16 +9,27 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 ## 🚀 First time here?
 
 1. **Open PingDiff.exe** and approve the Windows administrator prompt. The app is unsigned.
-2. **Open Settings** and select your game's `cod.exe`. Return to **Server Select**.
+2. **Check Settings.** PingDiff looks for `cod.exe` automatically on first use. If it picked the wrong installation or found nothing, choose **Browse**.
 3. **Click a dot or a city** to mark it for blocking. Click again to undo. Leave the locations you want to use open.
 4. **Between matches**, choose **Review & apply** and confirm the changes.
 
 > [!IMPORTANT]
-> Blocking during a match can disconnect you. Rules stay active after you close PingDiff. To turn off all PingDiff rules, choose **Firewall → Emergency disable all**, then review and confirm.
+> Blocking during a match can disconnect you. Rules stay active after you close PingDiff. To turn off all PingDiff rules, choose **Settings → Firewall → Emergency disable all**, then review and confirm.
 
-![Server Select with the globe open beside the city list](assets/globe.png)
+![Servers with the globe open beside the city list](assets/globe.png)
 
 *Example with simulated game activity, ping results and rules. The gold ring marks the latest mapped game event. A blocked attempt can appear here too.*
+
+## ⭐ Shortcuts
+
+**Want to try Iowa only?** Right-click Iowa in the city list, choose **Only this server**, then **Review & apply**. This stages blocks for the other listed locations. Shared ranges, unlisted servers and matchmaking can affect the result.
+
+| Shortcut | What it does |
+| --- | --- |
+| Right-click → **Add favorite** | Pins the city above the other results. |
+| **Presets → Save current selection** | Saves a named selection, including pending changes. Choose it later to replace pending choices and review before applying. |
+| Right-click → **History & report COD result** | Shows past reports for that city. Record a success or error after trying it. |
+| **☾** beside a city | Local time is approximately 2–7 AM. This says nothing about player counts. |
 
 ## 🌎 Using the globe
 
@@ -27,7 +38,7 @@ Drag to rotate, scroll to zoom, and right-click to reset. Select **List** for mo
 | I want to… | What to do |
 | --- | --- |
 | Find a city | Type its name in **Search**. Locations without coordinates still appear in the list. |
-| Compare speeds | Choose **Test Ping**. Faster responses move to the top. These are provider tests, so in-game ping may differ. |
+| Compare speeds | Choose **Test Ping** to compare 49 provider locations, including Iowa. Favorites stay pinned. A dash means no measurement. |
 | Leave just a few locations open | Choose **Block All**, then clear the cities you want open. Check the preview before applying. **Block All** includes cities hidden by search. |
 | Clear location blocks | Choose **Unblock All → Review & apply**. **Undo changes** only discards pending edits. |
 | See game traffic | Choose **Start Live** before queuing. Click the latest event for details. Choose **Stop Live** when finished. |
@@ -41,7 +52,25 @@ Drag to rotate, scroll to zoom, and right-click to reset. Select **List** for mo
 
 </details>
 
+## ⚙️ Settings
+
+Use **Settings** for Firewall, Explorer, Diagnostics, Ping history and COD checks. **Auto Live with COD** is optional. Enable it once to record when `cod.exe` runs while PingDiff is open. Stopping manually pauses it until the game exits. See the Live notes below before enabling.
+
+<details>
+<summary>Show Settings</summary>
+
+![Settings with example game path](assets/settings.png)
+
+</details>
+
 ## 💬 Help
+
+<details>
+<summary><strong>Why can Chicago be faster than Iowa?</strong></summary>
+
+Test Ping measures TCP connections to Vultr and [Google Cloud regional endpoints](https://docs.cloud.google.com/docs/security/compliance/restrict-endpoint-usage). Network routes and providers differ. Iowa uses the [us-central1 region](https://cloud.google.com/compute/docs/regions-zones). Your in-game latency may differ.
+
+</details>
 
 <details>
 <summary><strong>Why does the firewall say unavailable?</strong></summary>
@@ -53,7 +82,7 @@ Check your game path in **Settings** and choose **Retry**. Existing rules may st
 <details>
 <summary><strong>Why can't I connect to a data center?</strong></summary>
 
-Choose **COD error?** on Server Select. Pick the location and record the result. Leave unknown ping values blank. The check tests provider and website connectivity and compares recent recorded game events with PingDiff rules. It cannot establish whether a match is available or force a connection.
+Choose **Connections → COD checks**. Pick the location and record the result. Leave unknown ping values blank. The check tests provider and website connectivity and compares recent recorded game events with PingDiff rules. It cannot establish whether a match is available or force a connection.
 
 ![Connection check example](assets/checks.png)
 
@@ -71,14 +100,14 @@ Settings, recordings and reports stay in `%LOCALAPPDATA%\PingDiff`. Map position
 <details>
 <summary><strong>Can I see how busy a DMZ lobby is?</strong></summary>
 
-**DMZ • Quiet lobbies** ranks locations using your own reports for Hajin or X01. PingDiff cannot see current player counts.
+**DMZ** ranks locations using your own reports for Hajin or X01. PingDiff cannot see current player counts.
 
 </details>
 
 <details>
 <summary><strong>How do I update?</strong></summary>
 
-PingDiff checks GitHub at startup. When a **Download** button appears in the sidebar, save the new EXE under a new filename. PingDiff verifies the download against GitHub's SHA-256 checksum. Close the old app and open the new file. You can check manually or turn off startup checks in **Settings**.
+PingDiff checks GitHub at startup. Stop Live and click **Update** in the sidebar when available. PingDiff verifies the release size and SHA-256 checksum, keeps the previous EXE as a backup, and replaces it if Windows permits. Reopen PingDiff to switch versions. If Windows locks the original, open the new file shown in the message. You can check manually or turn off startup checks in **Settings**.
 
 </details>
 

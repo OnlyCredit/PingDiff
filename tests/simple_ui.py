@@ -70,16 +70,17 @@ with tempfile.TemporaryDirectory() as d:
     assert a.buttons[2] is None
     assert a.picker.tree.get_children()[0] == "us-chicago"
     assert a.picker.tree.set("us-chicago", "ping") == "3.0 ms"
-    assert len(a.s.rows("select * from mp")) == 32
+    assert len(a.s.rows("select * from mp")) == len(HOSTS)
     a.picker.reset()
     with patch.object(msg, "askokcancel", return_value=False):
         button("Keep fastest 3")
     assert not a.location_edits
     with patch.object(msg, "askokcancel", return_value=True):
         button("Keep fastest 3")
-    assert sum(a.location_edits.values()) == 29
+    assert sum(a.location_edits.values()) == len(HOSTS) - 3
     assert not a.location_edits.get("us-chicago")
-    assert "us-virginia" not in a.location_edits
+    assert a.location_edits["us-virginia"]
+    assert "co-bogota" not in a.location_edits
     from types import SimpleNamespace
 
     a.rec = SimpleNamespace(running=True, error="")

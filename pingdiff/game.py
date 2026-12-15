@@ -106,7 +106,7 @@ def find_xbox() -> str | None:
                     if p:
                         return p
     try:
-        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+        r = subprocess.run([os.path.join(os.environ["SystemRoot"],"System32","WindowsPowerShell","v1.0","powershell.exe"), "-NoProfile", "-Command",
                             "(Get-AppxPackage -Name '*CallofDuty*' | Select-Object -First 1).InstallLocation"],
                            capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
         return _cod_in(r.stdout.strip(), depth=3)
@@ -122,3 +122,21 @@ def find(platform: str) -> str | None:
     if platform.startswith("Xbox"):
         return find_xbox()
     return None
+
+
+def discover():
+    for platform in PLATFORMS[:-1]:
+        try:
+            path=find(platform)
+            if path and os.path.isfile(path) and os.path.basename(path).lower()==EXE:
+                return platform,path
+        except OSError:continue
+    return None
+
+def running():
+    import csv
+    try:
+        result=subprocess.run([os.path.join(os.environ["SystemRoot"],"System32","tasklist.exe"),"/FI","IMAGENAME eq cod.exe","/FO","CSV","/NH"],capture_output=True,timeout=4,creationflags=NO_WINDOW)
+        if result.returncode or not result.stdout.strip():return None
+        return any(row and row[0].lower()==EXE for row in csv.reader(result.stdout.decode("utf8","replace").splitlines()))
+    except (OSError,subprocess.SubprocessError):return None

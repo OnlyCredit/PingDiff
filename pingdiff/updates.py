@@ -58,3 +58,26 @@ def download(info, destination):
     with path.open("xb") as f:
         f.write(data)
     return path
+
+
+def install(info, exe):
+    """Keep the running image as a backup. Never execute the new download."""
+    import uuid
+
+    exe = Path(exe)
+    if not exe.is_file() or exe.is_symlink() or exe.suffix.lower() != ".exe":
+        raise ValueError("Open the installed EXE to update.")
+    token = uuid.uuid4().hex
+    stage = exe.with_name(f"{exe.stem}-{info[0]}-{token[:6]}.exe")
+    backup = exe.with_name(f"{exe.name}.{token}.bak")
+    download(info, stage)
+    try:
+        exe.rename(backup)
+    except OSError:
+        return stage
+    try:
+        stage.rename(exe)
+    except OSError:
+        backup.rename(exe)
+        return stage
+    return exe

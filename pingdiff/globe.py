@@ -116,6 +116,7 @@ class Globe(tk.Canvas):
     def choose(self, k):
         self.selected = k
         self.p.toggle(k)
+        self.center(k)
         self.p.tree.focus(k)
         self.p.tree.see(k)
 

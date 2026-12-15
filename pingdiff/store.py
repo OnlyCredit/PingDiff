@@ -5,8 +5,33 @@ from . import regions
 
 SEED = Path(__file__).resolve().parents[1] / "data" / "pik_seed_catalog.json"
 FIELDS = "address city country region provider source status favorite team".split()
-HOSTS = {
+VULTR = {
     v + "-ping.vultr.com": regions.LOCATIONS[k][1] for k, v in regions.PING.items()
+}
+
+
+GCP = {
+    "us-central1": "Iowa",
+    "us-east1": "South Carolina",
+    "us-east4": "Virginia",
+    "us-east5": "Ohio",
+    "us-west1": "Oregon",
+    "us-west3": "Salt Lake City",
+    "us-west4": "Las Vegas",
+    "northamerica-northeast1": "Montreal",
+    "europe-west1": "Belgium",
+    "europe-west6": "Zurich",
+    "europe-west8": "Milan",
+    "europe-west10": "Berlin",
+    "europe-north1": "Finland",
+    "asia-east1": "Taiwan",
+    "asia-southeast2": "Jakarta",
+    "me-central1": "Doha",
+    "me-central2": "Dammam",
+}
+HOSTS = {
+    **VULTR,
+    **{f"compute.{region}.rep.googleapis.com": city for region, city in GCP.items()},
 }
 
 
@@ -78,7 +103,7 @@ class Store:
                         (ip, "", "", "", "", src, "Community", f"{src}:{i}:{ip}")
                         for i, ip in enumerate(d[src + "_cidrs"])
                     )
-                for host, city in HOSTS.items():
+                for host, city in VULTR.items():
                     k = next(
                         k
                         for k, v in regions.PING.items()
@@ -111,6 +136,29 @@ class Store:
                     except ValueError:
                         pass
                 self.set("seed1", "yes")
+        if not self.get("regional_probes"):
+            with self.db:
+                for host, city in HOSTS.items():
+                    if host in VULTR:
+                        continue
+                    r, _, c = next(
+                        v for v in regions.LOCATIONS.values() if v[1] == city
+                    )
+                    self.insert(
+                        [
+                            (
+                                host,
+                                city,
+                                c,
+                                dict(regions.REGIONS).get(r, r),
+                                "Google Cloud",
+                                "Ping target",
+                                "Infrastructure",
+                                host,
+                            )
+                        ]
+                    )
+                self.set("regional_probes", "1")
         snapshot = SEED.with_name("provider_snapshot.json")
         if snapshot.exists() and self.get("bundled") != "2":
             self.sync(regions.parse(json.loads(snapshot.read_text(encoding="utf8"))))

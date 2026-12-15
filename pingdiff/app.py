@@ -19,13 +19,13 @@ DIM = "#ababba"
 WHITE = "#fafafa"
 PAGES = [
     "Overview",
-    "DMZ • Quiet lobbies",
+    "DMZ",
     "Ping history",
     "Server Explorer",
     "Connections",
     "Firewall",
     "Settings",
-    "Server Select",
+    "Servers",
 ]
 EVENTS = "Time|Remote IP|Port|Protocol|Decision|Executable|Catalog match|Service"
 
@@ -206,7 +206,7 @@ class App:
         self.filters = ["", "", "", "", False]
         self.is_admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
         self.test = test
-        root.title("PINGDIFF   /   Network studio")
+        root.title("PingDiff   /   " + __version__)
         root.geometry("1240x790")
         root.minsize(1100, 660)
         self.theme = theme.Theme(root)
@@ -223,9 +223,9 @@ class App:
         nav.pack_propagate(False)
         label(nav, "  //  PINGDIFF", 18, RED, True, "#101013", pady=24)
         self.buttons = [None] * len(PAGES)
-        for i in (7, 0, 1, 3, 4, 5, 6):
+        for i in (7, 4, 1, 6):
             name = PAGES[i]
-            if i in (7, 4):
+            if i in (7, 6):
                 label(
                     nav,
                     "     " + ("WORKSPACE" if i == 7 else "SYSTEM"),
@@ -249,6 +249,9 @@ class App:
             )
             b.pack(fill="x", ipady=10, padx=10, pady=2)
             self.buttons[i] = b
+        self.auto_session = False
+        self.watch_busy = False
+        self.manual_pause = False
         self.show_globe = True
         self.update_info = None
         self.updating = False
@@ -264,6 +267,8 @@ class App:
         if not test:
             if self.s.get("auto_update", "1") == "1":
                 root.after(1400, self.check_updates)
+            if not self.s.get("game"):
+                root.after(500, self.detect_install)
             root.after(300, self.refresh_rules)
             root.after(2500, self.tick)
             if (s.path / "connection-audit.txt").exists():
@@ -316,7 +321,7 @@ class App:
             self.page,
             "PINGDIFF     /     SERVERS"
             if i == 7
-            else "NETWORK STUDIO     /     0" + str(i + 1),
+            else "PINGDIFF     /     "+("SETTINGS" if i in (0,2,3,5,6) else "WORKSPACE"),
             9,
             RED,
             True,
@@ -625,7 +630,11 @@ class App:
                 text="Provider tests complete. Lower is faster. Actual match latency can differ."
             )
 
-        self.job(work, done, "Testing 32 cities… You can keep browsing.")
+        self.job(
+            work,
+            done,
+            f"Testing {len(HOSTS)} provider locations… You can keep browsing.",
+        )
 
     def live_text(self):
         if not self.rec:
@@ -768,7 +777,7 @@ class App:
         )
 
     def multi(self):
-        btn(bar(self.page), "‹ Server Select", lambda: self.go(7))
+        btn(bar(self.page), "‹ Servers", lambda: self.go(7))
         s = self.s
         label(
             self.page,
@@ -1352,7 +1361,7 @@ class App:
             height=10,
         )
 
-    def connection_check(self):
+    def connection_check(self, selected=None):
         import webbrowser
 
         w = tk.Toplevel(self.root)
@@ -1379,7 +1388,14 @@ class App:
             visible = self.picker.tree.get_children()
             if len(visible) == 1 and visible[0] in self.picker.city:
                 value = self.picker.city[visible[0]][0]
-        city = field(f, "Location tried", value, cities, 24)
+        city = field(
+            f,
+            "Location tried",
+            selected or value,
+            [selected] if selected else cities,
+            24,
+            bool(selected),
+        )
         ping = field(f, "In-game ping (ms)", width=18)
         limit = field(f, "Searching under (ms)", width=19)
         actions = bar(body)
@@ -1425,7 +1441,11 @@ class App:
         g.w.bind("<<TreeviewSelect>>", display)
 
         def refresh():
-            data[:] = attempts.history(self.s)
+            data[:] = [
+                row
+                for row in attempts.history(self.s)
+                if not selected or row[2] == selected
+            ]
             g.fill(
                 [
                     (stamp, name, out, ms, cap, d["ping"], d["blocked"])
@@ -1502,6 +1522,8 @@ class App:
 
             def done(d):
                 attempts.save(self.s, stamp, out, name, ms, cap, live, d)
+                if self.active == 7:
+                    self.picker.refresh()
                 if not w.winfo_exists():
                     return
                 for b in [failed, success]:
@@ -1546,11 +1568,75 @@ class App:
             )
         )
 
-    def toggle(self):
+    def detect_install(self):
+        def found(result):
+            if result and not self.s.get("game"):
+                platform, path = result
+                self.s.set("platform", platform)
+                self.s.set("game", path)
+                if self.active == 7:
+                    self.picker.path = path
+                    self.picker.sync()
+                if self.active == 6:
+                    self.go(6)
+                self.status.config(
+                    text=f"Found cod.exe via {platform}. Change it in Settings."
+                )
+
+        def worker():
+            result = game.discover()
+            self.root.after(0, found, result)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def watch_game(self):
+        if self.watch_busy or self.s.get("auto_live") != "1":
+            return
+        self.watch_busy = True
+
+        def worker():
+            result = game.running()
+            self.root.after(0, self.game_state, result)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def game_state(self, running):
+        self.watch_busy = False
+        if self.s.get("auto_live") != "1" or running is None:
+            return
+        if not running:
+            self.manual_pause = False
+        if self.busy or self.writing:
+            return
+        if running and not self.rec and not self.manual_pause:
+            self.manual_pause = True
+            self.toggle(automatic=True)
+        elif not running and self.rec and self.auto_session:
+            try:
+                self.toggle(automatic=True)
+            except Exception:
+                self.auto_session = False
+                raise
+
+    def set_auto_live(self, var):
+        if var.get() and not msg.askokcancel(
+            "Auto Live",
+            "While PingDiff is open, check for cod.exe and record when it runs? Windows connection auditing is enabled system-wide during recording. PingDiff restores the previous audit settings when the game exits.",
+        ):
+            var.set(False)
+        self.s.set("auto_live", "1" if var.get() else "0")
+        self.manual_pause = False
+        if not var.get() and self.auto_session and self.rec:
+            self.toggle(automatic=True)
+
+    def toggle(self, automatic=False):
         if self.busy and not self.rec:
             raise ValueError("Wait for the current operation to finish.")
         if self.rec:
             self.rec.stop()
+            if not automatic:
+                self.manual_pause = True
+            self.auto_session = False
             self.rec = None
             self.ind.config(text="     ●   Idle", fg=DIM)
         else:
@@ -1558,7 +1644,7 @@ class App:
                 raise ValueError(
                     "Close PingDiff, right-click PingDiff.exe and choose Run as administrator to start live detection."
                 )
-            if not msg.askokcancel(
+            if not automatic and not msg.askokcancel(
                 "Record connections",
                 "Temporarily enable success and failure auditing for Windows Filtering Platform connections system-wide? The Security log may grow. Stop to restore the previous flags.",
             ):
@@ -1582,10 +1668,16 @@ class App:
                     r._restore_audit()
                 raise
             self.rec = r
+            self.auto_session = automatic
             self.ind.config(text="     ●   Live", fg="#58dbb0")
-        self.go(7 if self.active == 7 else 4)
+        if self.active in (4, 7):
+            query = self.picker.q.get() if self.active == 7 else ""
+            self.go(self.active)
+            if query:
+                self.picker.q.set(query)
 
     def tick(self):
+        self.watch_game()
         minute = datetime.now().minute
         if self.active == 7 and getattr(self, "clock_minute", None) != minute:
             self.picker.clock()
@@ -1857,10 +1949,12 @@ class App:
                 return
             self.update_info = info
             if info:
-                self.update_button.config(text="Download " + info[0])
+                self.update_button.config(text="Update to " + info[0])
                 self.update_button.pack(side="bottom", fill="x", padx=10, pady=8)
                 if manual:
-                    self.get_update()
+                    self.status.config(
+                        text="Update available. Choose Update in the sidebar."
+                    )
             else:
                 self.update_button.pack_forget()
                 if manual:
@@ -1877,6 +1971,27 @@ class App:
             return
         if self.busy:
             self.status.config(text="Wait for the current task to finish.")
+            return
+        if getattr(sys, "frozen", False):
+            if self.rec:
+                self.status.config(text="Stop Live before updating.")
+                return
+
+            def installed(dest):
+                self.update_button.pack_forget()
+                self.update_info = None
+                note = (
+                    "Reopen PingDiff to use the update."
+                    if dest == Path(sys.executable)
+                    else f"Windows locked this EXE. Close it and open {dest}"
+                )
+                msg.showinfo("Verified update", note)
+
+            self.job(
+                lambda: updates.install(info, sys.executable),
+                installed,
+                "Verifying and installing update…",
+            )
             return
         path = files.asksaveasfilename(
             title="Save verified PingDiff update as a new file",
@@ -1900,8 +2015,16 @@ class App:
         )
 
     def settings(self):
+        tools = bar(self.page)
+        for title, page in [
+            ("Firewall", 5),
+            ("Explorer", 3),
+            ("Diagnostics", 0),
+            ("Ping history", 2),
+        ]:
+            btn(tools, title, lambda page=page: self.go(page))
+        btn(tools, "COD checks", self.connection_check)
         options = bar(self.page)
-        btn(options, "Ping history & individual tests", lambda: self.go(2))
         btn(
             options,
             "Check updates  ·  " + __version__,
@@ -1915,6 +2038,13 @@ class App:
             onvalue="1",
             offvalue="0",
             command=lambda: self.s.set("auto_update", auto.get()),
+        ).pack(side="left", padx=8)
+        live = tk.BooleanVar(value=self.s.get("auto_live") == "1")
+        t.Checkbutton(
+            options,
+            text="Auto Live with COD",
+            variable=live,
+            command=lambda: self.set_auto_live(live),
         ).pack(side="left", padx=8)
         s = self.s
         label(self.page, "Game executable", 12, WHITE, True)
@@ -1949,8 +2079,6 @@ class App:
         btn(f, "Detect game", lambda: choose(True))
         btn(f, "Browse", lambda: choose(False))
         label(self.page, "Catalog and local data", 12, WHITE, True)
-        label(self.page, "Last feed snapshot (UTC)    /    " + s.get("cache"))
-        label(self.page, str(s.path))
 
         def sync(rl):
             s.sync(rl)
@@ -1970,7 +2098,7 @@ class App:
             True,
         )
         btn(f, "Open data folder", lambda: os.startfile(s.path))
-        label(self.page, "Recording recovery", 12, WHITE, True)
+
         label(
             self.page,
             "After an interrupted session, restore the saved connection audit flags before recording again.",
@@ -2107,7 +2235,9 @@ def main():
         format="%(asctime)s %(message)s",
     )
     try:
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("OnlyCredit.PingDiff")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "OnlyCredit.PingDiff"
+        )
         root = tk.Tk()
         app = App(root, path)
         root.mainloop()

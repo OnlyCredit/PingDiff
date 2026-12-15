@@ -126,7 +126,7 @@ def describe(row, rows):
         )
     if d["networks"] and d["blocked_ranges"] == d["networks"]:
         lines.append(
-            "All listed ranges here have a matching block. Check Server Select between games."
+            "All listed ranges here have a matching block. Check Servers between games."
         )
     elif d["matched"]:
         lines.append(
