@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as d:
         root.after(5000, root.quit)
         root.mainloop()
     assert a.buttons[2] is None
-    assert a.picker.tree.get_children()[0] == "us-chicago"
+    assert a.picker.visible_cities()[0] == "us-chicago"
     assert a.picker.tree.set("us-chicago", "ping") == "3.0 ms"
     assert len(a.s.rows("select * from mp")) == len(HOSTS)
     a.picker.reset()

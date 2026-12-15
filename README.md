@@ -10,7 +10,7 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 
 1. **Open PingDiff.exe** and approve the Windows administrator prompt. The app is unsigned.
 2. **Check Settings.** PingDiff looks for `cod.exe` automatically on first use. If it picked the wrong installation or found nothing, choose **Browse**.
-3. **Click a dot or a city** to mark it for blocking. Click again to undo. Leave the locations you want to use open.
+3. **Choose a country or city.** Click **Only here** beside a country to keep its locations open and stage blocks elsewhere. Or click individual cities to mark them for blocking.
 4. **Between matches**, stop Live if it is running, then choose **Review & apply** and confirm the changes.
 
 > [!IMPORTANT]
@@ -20,7 +20,23 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 
 *Example with simulated game activity, ping results and rules. The gold ring marks the latest mapped game event. A blocked attempt can appear here too.*
 
-**Faster Apply** keeps unchanged rules in place. PingDiff checks for changes since the preview, saves a backup before writing, and attempts to restore affected rules on failure. The time needed depends on the selection and your PC.
+## 🌎 Switch countries
+
+**Collapse all** gives you a short list of countries. Click a country name to reveal its cities. You can also type a country or city in Search. Turn off **By country** to return to a flat list.
+
+| Country row | Effect before you apply |
+| --- | --- |
+| **Only here** | Replaces pending choices. Keeps that country's listed locations open and stages blocks for the rest. |
+| **Block** | Marks every location in that country for blocking. Other countries stay as they are. |
+| **Open** | Clears that country's location blocks. Appears when all its cities are marked for blocking. |
+
+Search only changes which rows you see. Country actions cover the whole country. **Block All** and **Unblock All** still cover the entire catalog. These controls cannot force a match or guarantee connectivity.
+
+## ⚡ Faster Apply
+
+PingDiff prepares your preview as you select cities and groups newly created rules by country. Eligible changes use the native Windows Firewall interface. PowerShell remains available for other cases. After a successful read-back, **Applied in** shows the elapsed time from confirmation through verification.
+
+PingDiff keeps unchanged rules in place. PingDiff checks for changes since the preview, saves a backup before writing, and attempts to restore affected rules on failure. The time needed depends on the selection and your PC.
 
 ## ⭐ Shortcuts
 
@@ -28,7 +44,7 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 
 | Shortcut | What it does |
 | --- | --- |
-| Right-click → **Add favorite** | Pins the city above the other results. |
+| Right-click → **Add favorite** | Moves its country up and pins the city within the group. |
 | **Presets → Save current selection** | Saves a named selection, including pending changes. Choose it later to replace pending choices and review before applying. |
 | Right-click → **History & report COD result** | Shows past reports for that city. Record a success or error after trying it. |
 | Gold crescent beside a checkbox | Local time is approximately 2–7 AM. This says nothing about player counts. |
@@ -121,6 +137,7 @@ PingDiff checks GitHub at startup. Stop Live and click **Update** in the sidebar
 Clone the repository or download the [source ZIP](https://github.com/OnlyCredit/PingDiff/archive/refs/heads/main.zip). Use 64-bit Python with Tk. The release build used Python 3.14.3 and PyInstaller 6.22.3.
 
 ```powershell
+python -m pip install -r requirements.txt
 python PingDiff.pyw
 ```
 

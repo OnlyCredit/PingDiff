@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as folder:
     )
     a.go(7)
     p = a.picker
-    assert p.tree.get_children()[0] == "us-iowa"
+    assert p.visible_cities()[0] == "us-iowa"
     assert "★" in p.tree.item("us-iowa", "text")
     p.stage(p.presets["Iowa only"])
     assert len(p.edits) == len(p.city) - 1 and "us-iowa" not in p.edits

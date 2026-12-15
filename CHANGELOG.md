@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.0]
+
+- Group cities by country with expandable rows, country search, Block, Open and Only here.
+- Prepare the preview ahead of time and keep new rule batches within country boundaries.
+- Use the native Windows Firewall interface for eligible game blocks. Keep PowerShell fallback and recovery.
+- Show elapsed time after verifying saved rules in the background.
+
 ## [3.4.2]
 
 - Skip unchanged rules and update eligible address lists in place.

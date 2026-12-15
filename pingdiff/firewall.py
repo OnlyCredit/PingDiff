@@ -305,7 +305,7 @@ def update_names(removed, added):
     ]
 
 
-def apply(store, old, new, read=current, write=ps):
+def apply(store, old, new, read=current, write=None):
     for x in old + new:
         if (
             not x["ips"]
@@ -324,8 +324,16 @@ def apply(store, old, new, read=current, write=ps):
     updates = update_names(removed, added)
     with store.db:
         store.db.execute("insert into snapshots values(?,?)", (now(), json.dumps(old)))
+    use_native = write is None
+    if use_native:
+        from .native import apply_native
+
+        write = ps
     try:
+        if use_native and apply_native(removed, added):
+            return "Native"
         write(WRITE, dict(changed=names, updateNames=updates, rules=added))
+        return "PowerShell"
     except Exception:
         try:
             write(WRITE, dict(changed=names, updateNames=updates, rules=removed))

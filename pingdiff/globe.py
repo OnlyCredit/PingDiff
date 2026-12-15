@@ -97,8 +97,6 @@ class Globe(tk.Canvas):
             return
         k = hits[0][1]
         self.selected = k
-        self.p.tree.focus(k)
-        self.p.tree.see(k)
         if len(hits) > 1:
             menu = tk.Menu(self, tearoff=False, bg="#20232e", fg="white")
             for _, key in hits:
@@ -115,6 +113,7 @@ class Globe(tk.Canvas):
 
     def choose(self, k):
         self.selected = k
+        self.p.a.collapsed.discard(self.p.city[k][1])
         self.p.toggle(k)
         self.center(k)
         self.p.tree.focus(k)
@@ -175,7 +174,7 @@ class Globe(tk.Canvas):
                     path = []
             if len(path) > 2:
                 self.create_line(*path, fill=color)
-        for k in self.p.tree.get_children():
+        for k in self.p.visible_cities():
             if k not in PLACES:
                 continue
             pt = project(*vector(*PLACES[k]))

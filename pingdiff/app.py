@@ -254,6 +254,9 @@ class App:
         self.auto_session = False
         self.watch_busy = False
         self.manual_pause = False
+        self.collapsed = set()
+        self.group_countries = True
+        self.last_apply = ""
         self.show_globe = True
         self.update_info = None
         self.updating = False
@@ -323,7 +326,8 @@ class App:
             self.page,
             "PINGDIFF     /     SERVERS"
             if i == 7
-            else "PINGDIFF     /     "+("SETTINGS" if i in (0,2,3,5,6) else "WORKSPACE"),
+            else "PINGDIFF     /     "
+            + ("SETTINGS" if i in (0, 2, 3, 5, 6) else "WORKSPACE"),
             9,
             RED,
             True,
@@ -1387,7 +1391,7 @@ class App:
         )
         value = self.s.get("last_attempt_city", "")
         if self.active == 7:
-            visible = self.picker.tree.get_children()
+            visible = self.picker.visible_cities()
             if len(visible) == 1 and visible[0] in self.picker.city:
                 value = self.picker.city[visible[0]][0]
         city = field(
@@ -1748,7 +1752,7 @@ class App:
             self.root.clipboard_append(self.rule_error)
             self.status.config(text="Copied firewall diagnostic.")
 
-    def refresh_rules(self, deadline_ms=16000):
+    def refresh_rules(self, deadline_ms=16000, completed=None):
         import time, queue
 
         if self.checking:
@@ -1786,6 +1790,8 @@ class App:
                 logging.warning("Firewall check deadline reached")
             self.checking = False
             self.rules = rows
+            if completed:
+                completed(rows)
             if error is not None:
                 self.rule_message, self.rule_error = fw.read_error(error, self.is_admin)
                 self.walltext.set("Unavailable")
@@ -1884,13 +1890,17 @@ class App:
 
     def preview(self, new, view=False, locations=""):
         if not view and (self.rec or self.busy or self.checking):
-            self.status.config(text="Stop Live and wait for background tasks before applying changes.")
+            self.status.config(
+                text="Stop Live and wait for background tasks before applying changes."
+            )
             return
         old = self.rules
         if not view:
             removed, added = fw.changes(old, new)
             if not removed and not added:
-                msg.showinfo("PingDiff", "These rules already match. No firewall changes needed.")
+                msg.showinfo(
+                    "PingDiff", "These rules already match. No firewall changes needed."
+                )
                 return
         w = tk.Toplevel(self.root)
         self.theme.window(w)
@@ -1911,6 +1921,10 @@ class App:
             if not self.is_admin:
                 raise ValueError("Run as administrator to apply.")
             w.destroy()
+            import time
+
+            started = time.perf_counter()
+            self.last_apply = ""
             self.rules = None
             self.writing = True
             self.rule_message = "Applying firewall changes…"
@@ -1926,7 +1940,7 @@ class App:
 
                 db = sqlite3.connect(self.s.path / "studio.db", timeout=10)
                 try:
-                    fw.apply(SimpleNamespace(db=db), old, new)
+                    return fw.apply(SimpleNamespace(db=db), old, new)
                 finally:
                     db.close()
 
@@ -1934,11 +1948,43 @@ class App:
                 self.writing = False
                 self.refresh_rules()
 
-            def success(_):
-                # The verified refresh clears completed edits and keeps newer choices.
-                recheck()
+            def success(method):
+                self.writing = False
 
-            self.job(apply, success, f"Applying changes… {len(old)-len(removed)} rules unchanged", on_error=recheck)
+                def verified(rows):
+                    seconds = time.perf_counter() - started
+
+                    def signature(rules):
+                        return sorted(
+                            (
+                                r["name"].casefold(),
+                                r["program"].casefold(),
+                                r["action"],
+                                r["enabled"],
+                                tuple(sorted(map(fw.norm, r["ips"]))),
+                            )
+                            for r in rules
+                        )
+
+                    if rows is None or signature(rows) != signature(new):
+                        self.status.config(
+                            text="Could not verify changes. Check Settings → Firewall before playing."
+                        )
+                        return
+                    self.last_apply = f"Applied in {seconds:.2f} s"
+                    self.status.config(
+                        text=f"{self.last_apply}   •   {method}   •   Verified"
+                    )
+
+                self.status.config(text="Verifying saved rules…")
+                self.refresh_rules(completed=verified)
+
+            self.job(
+                apply,
+                success,
+                f"Applying changes… {len(old) - len(removed)} rules unchanged",
+                on_error=recheck,
+            )
 
         f = bar(w)
         btn(f, "Close", w.destroy)
@@ -2204,7 +2250,7 @@ def smoke(path):
     root.update()
     assert a.active == 7
     view = a.picker
-    assert len(view.tree.get_children()) == len(view.city)
+    assert len(view.visible_cities()) == len(view.city)
     view.q.set("Chicago")
     view.bulk(True)
     assert len(a.location_edits) == len(view.city)
