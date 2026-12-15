@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.1]
+
+- Stop Live in the background, retain the recorder if stopping fails and prevent conflicting firewall previews.
+- Drop pending choices that already match verified rules.
+- Use a gold crescent and star for 2–7 AM in both views. Right-click a city for its local time.
+
 ## [3.4.0]
 
 - Simplify navigation to Servers, Connections, DMZ and Settings.

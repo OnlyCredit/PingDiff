@@ -40,8 +40,16 @@ with tempfile.TemporaryDirectory() as folder:
     assert "★" in p.tree.item("us-iowa", "text")
     p.stage(p.presets["Iowa only"])
     assert len(p.edits) == len(p.city) - 1 and "us-iowa" not in p.edits
+    with patch("pingdiff.selector.zones.is_quiet",return_value=True):
+        p.clock()
+        for key, state in (("us-iowa","off"),("us-chicago","on")):
+            assert str(a.theme.location_icons[state,True]) in p.tree.item(key,"image")
+    with patch("pingdiff.selector.zones.is_quiet",return_value=False):
+        p.clock()
+        assert str(a.theme.location_icons["off",False]) in p.tree.item("us-iowa","image")
     assert a.rules == []
     a.connection_check("Iowa")
     r.update()
     assert not errors, errors
     a.close()
+

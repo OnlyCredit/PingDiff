@@ -87,12 +87,40 @@ def _box(p: dict, kind: str, width: int = 16) -> tk.PhotoImage:
     return img
 
 
+def _location_icon(p, kind, night):
+    """Draw one cached 16px crescent beside the checkbox. Keep all labels aligned."""
+    image = _box(p, kind, 37)
+    if not night:
+        return image
+
+    def inside(x, y):
+        outer = (x - 7.7)**2 + (y - 8.3)**2 <= 7.1**2
+        cutout = (x - 10.7)**2 + (y - 5.4)**2 < 6.2**2
+        star = (abs(x - 11.8) / 2.7)**0.65 + (abs(y - 4.6) / 3.4)**0.65 <= 1
+        return (outer and not cutout) or star
+
+    # Smooth edges on the dark row backgrounds without requiring an emoji font.
+    offsets = tuple((i + .5) / 6 for i in range(6))
+    for y in range(16):
+        for x in range(16):
+            coverage = sum(inside(x + dx, y + dy) for dx in offsets for dy in offsets) / 36
+            if coverage:
+                gold = (255, 238 - y * 3, 167 - y * 6)
+                rgb = tuple(round(29 + (channel - 29) * coverage) for channel in gold)
+                image.put("#%02x%02x%02x" % rgb, (21 + x, y))
+    return image
+
+
 class Theme:
     def __init__(self, root: tk.Tk):
         self.dark = True
         self.p = DARK if self.dark else LIGHT
         self.root = root
         self.boxes = {k: _box(self.p, k) for k in ("off", "on", "part")}
+        self.location_icons = {
+            (kind, night): _location_icon(self.p, kind, night)
+            for kind in self.boxes for night in (False, True)
+        }
         self._check = {k: _box(self.p, k, 22) for k in ("off", "on")}
         self._style()
         self.window(root)

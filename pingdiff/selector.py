@@ -208,14 +208,19 @@ class Selector:
         for k in self.tree.get_children():
             if k in self.city:
                 self.tree.set(k, "time", self.local(k))
-                self.tree.item(k, text=self.title(k))
+                self.tree.item(k, image=self.row_icon(k))
+
+    def row_icon(self, k):
+        state = self.current[k]
+        if k in self.edits:
+            state = "on" if self.edits[k] else "off"
+        return self.a.theme.location_icons[state, bool(zones.is_quiet(k))]
 
     def title(self, k):
         return (
             "   "
             + ("★ " if k in self.favorites else "")
             + self.city[k][0]
-            + ("  ☾" if zones.is_quiet(k) else "")
         )
 
     def pin(self, k):
@@ -317,6 +322,7 @@ class Selector:
         self.globe.center(k)
         name = self.city[k][0]
         m = self.menu(self.tree)
+        m.add_command(label=f"{name}   ·   {self.local(k)} local", state="disabled")
         m.add_command(label="Only this server", command=lambda: self.only(k))
         m.add_command(
             label="Remove favorite" if k in self.favorites else "★  Add favorite",
@@ -500,7 +506,7 @@ class Selector:
                 if ranked
                 else "No provider replies. Try Test Ping again."
                 if self.a.times
-                else "Click to block   •   Right-click for favorites, history or only this server   •   ☾  2–7 AM"
+                else "Click to block   •   Right-click for options   •   Gold moon = 2–7 AM local time"
             )
         )
         order = [
@@ -543,7 +549,7 @@ class Selector:
                 "end",
                 iid=k,
                 text=self.title(k),
-                image=self.a.theme.boxes[state],
+                image=self.row_icon(k),
                 values=(region, cc, ping, self.local(k), status),
                 tags=(tag,),
             )
@@ -581,10 +587,13 @@ class Selector:
             if self.a.rules is None
             else "Choose cod.exe in Settings."
             if not self.path
+            else "Stop Live to review and apply your changes."
+            if n and self.a.rec
             else "Open means no exact PingDiff block for cod.exe."
         )
-        for b in [self.apply_btn, self.reset_btn]:
-            b.config(state="normal" if n else "disabled")
+        self.reset_btn.config(state="normal" if n else "disabled")
+        can_apply = n and self.known and not self.a.rec
+        self.apply_btn.config(state="normal" if can_apply else "disabled")
 
     def sync(self):
         active = set()
@@ -596,6 +605,8 @@ class Selector:
             ips = self.ips[loc]
             n = len(active & ips)
             self.current[k] = "on" if n == len(ips) else "part" if n else "off"
+            if self.known and k in self.edits and self.current[k] == ("on" if self.edits[k] else "off"):
+                del self.edits[k]
         self.refresh()
 
     def apply(self):

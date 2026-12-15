@@ -11,7 +11,7 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 1. **Open PingDiff.exe** and approve the Windows administrator prompt. The app is unsigned.
 2. **Check Settings.** PingDiff looks for `cod.exe` automatically on first use. If it picked the wrong installation or found nothing, choose **Browse**.
 3. **Click a dot or a city** to mark it for blocking. Click again to undo. Leave the locations you want to use open.
-4. **Between matches**, choose **Review & apply** and confirm the changes.
+4. **Between matches**, stop Live if it is running, then choose **Review & apply** and confirm the changes.
 
 > [!IMPORTANT]
 > Blocking during a match can disconnect you. Rules stay active after you close PingDiff. To turn off all PingDiff rules, choose **Settings → Firewall → Emergency disable all**, then review and confirm.
@@ -29,7 +29,7 @@ Windows x64 · No Python required · [Release notes and checksum](https://github
 | Right-click → **Add favorite** | Pins the city above the other results. |
 | **Presets → Save current selection** | Saves a named selection, including pending changes. Choose it later to replace pending choices and review before applying. |
 | Right-click → **History & report COD result** | Shows past reports for that city. Record a success or error after trying it. |
-| **☾** beside a city | Local time is approximately 2–7 AM. This says nothing about player counts. |
+| Gold crescent beside a checkbox | Local time is approximately 2–7 AM. This says nothing about player counts. |
 
 ## 🌎 Using the globe
 

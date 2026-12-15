@@ -39,5 +39,6 @@ with tempfile.TemporaryDirectory() as d:
     p.clock()
     assert p.tree.set(k,"status") == "Will block" and ":" in p.tree.set(k,"time")
     assert not errors, errors
+    a.rec = None
     a.close()
 

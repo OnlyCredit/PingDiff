@@ -249,6 +249,8 @@ class App:
             )
             b.pack(fill="x", ipady=10, padx=10, pady=2)
             self.buttons[i] = b
+        self.stopping = False
+        self.exit_after_stop = False
         self.auto_session = False
         self.watch_busy = False
         self.manual_pause = False
@@ -1606,9 +1608,11 @@ class App:
             return
         if not running:
             self.manual_pause = False
-        if self.busy or self.writing:
+        if self.busy or self.writing or getattr(self, "stopping", False):
             return
         if running and not self.rec and not self.manual_pause:
+            if hasattr(self, "root") and self.root.grab_current():
+                return
             self.manual_pause = True
             self.toggle(automatic=True)
         elif not running and self.rec and self.auto_session:
@@ -1629,16 +1633,59 @@ class App:
         if not var.get() and self.auto_session and self.rec:
             self.toggle(automatic=True)
 
+    def stop_live(self, automatic=False):
+        import queue
+
+        if self.stopping:
+            return
+        self.stopping = True
+        if not automatic:
+            self.manual_pause = True
+        self.auto_session = False
+        self.ind.config(text="     ●   Stopping Live…", fg=DIM)
+        rec = self.rec
+        replies = queue.SimpleQueue()
+
+        def stop():
+            try:
+                rec.stop()
+            except Exception as error:
+                logging.exception("Stopping Live")
+                replies.put(error)
+            else:
+                replies.put(None)
+
+        def finish():
+            try:
+                error = replies.get_nowait()
+            except queue.Empty:
+                self.root.after(80, finish)
+                return
+            self.stopping = False
+            if error is not None:
+                self.exit_after_stop = False
+                self.ind.config(text="     ●   Retry Stop Live", fg=RED)
+                raise error
+            self.rec = None
+            self.ind.config(text="     ●   Idle", fg=DIM)
+            if self.exit_after_stop:
+                self.exit_after_stop = False
+                self.close()
+            elif self.active in (4, 7):
+                query = self.picker.q.get() if self.active == 7 else ""
+                self.go(self.active)
+                if query:
+                    self.picker.q.set(query)
+
+        threading.Thread(target=stop, daemon=True).start()
+        self.root.after(80, finish)
+
     def toggle(self, automatic=False):
         if self.busy and not self.rec:
             raise ValueError("Wait for the current operation to finish.")
         if self.rec:
-            self.rec.stop()
-            if not automatic:
-                self.manual_pause = True
-            self.auto_session = False
-            self.rec = None
-            self.ind.config(text="     ●   Idle", fg=DIM)
+            self.stop_live(automatic)
+            return
         else:
             if not self.is_admin:
                 raise ValueError(
@@ -1682,7 +1729,7 @@ class App:
         if self.active == 7 and getattr(self, "clock_minute", None) != minute:
             self.picker.clock()
             self.clock_minute = minute
-        if self.rec:
+        if self.rec and not self.stopping:
             if not self.rec.running:
                 self.ind.config(text="     ●   Recorder stopped", fg=RED)
             if self.rec.error:
@@ -1836,6 +1883,9 @@ class App:
         grid.w.bind("<Double-1>", lambda e: self.preview(ready(), True))
 
     def preview(self, new, view=False, locations=""):
+        if not view and (self.rec or self.busy or self.checking):
+            self.status.config(text="Stop Live and wait for background tasks before applying changes.")
+            return
         old = self.rules
         w = tk.Toplevel(self.root)
         self.theme.window(w)
@@ -2127,7 +2177,9 @@ class App:
             )
             return
         if self.rec:
-            self.rec.stop()
+            self.exit_after_stop = True
+            self.stop_live()
+            return
         self.s.db.close()
         self.root.destroy()
 
