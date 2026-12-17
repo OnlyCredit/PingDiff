@@ -34,6 +34,10 @@ with tempfile.TemporaryDirectory() as d:
     button("Search")
     assert len(a.catalog.data) == 1
     a.catalog.w.selection_set("0")
+    a.pending = ["192.0.2.1"]
+    button("Firewall →")
+    assert a.pending == ["192.0.2.1"] and a.active == 3
+    assert len(errors) == 1 and "Ping targets" in str(errors.pop()), errors
     button("Test IP")
     assert a.active == 2
     button("Run test")

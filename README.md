@@ -62,6 +62,8 @@ Click **Globe** to see mapped locations. Click or drag to stop rotation, scroll 
 <details>
 <summary><strong>⚙️ Setup and troubleshooting</strong></summary>
 
+- **IPv4 or IPv6 error when applying?** Stop Live, close all copies, and open the [latest Windows release](https://github.com/OnlyCredit/PingDiff/releases/latest/download/PingDiff.exe). Select the city on **Servers** and review the changes again. Ping targets stay separate from game firewall rules.
+
 - **Can’t find a match?** Allow more locations or unblock all, then try again. The server catalog may be incomplete or outdated.
 - **Firewall unavailable?** Check your game path, reopen PingDiff as administrator, then click **Retry**.
 - **Live recording was interrupted?** Close older copies and click **Start Live**. PingDiff checks for an active recording and automatically reuses a valid interrupted session when safe. **Stop Live** restores the original settings. To recover without recording, use **Settings → Restore audit flags**.

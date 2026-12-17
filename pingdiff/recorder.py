@@ -112,10 +112,18 @@ def read_flags():
         ) from exc
 
 
+LIVE_MUTEX = r"Global\OnlyCredit.PingDiff.Live.v1"
+
+
 def _claim():
     # Handle lifetime, not thread ownership: Stop Live runs on a worker.
     import win32event, win32api
-    handle=win32event.CreateMutex(None,False,r"Global\OnlyCredit.PingDiff.Live.v1")
+    try:
+        handle = win32event.CreateMutex(None, False, LIVE_MUTEX)
+    except win32api.error as exc:
+        if exc.winerror != 5:
+            raise
+        raise RuntimeError("Cannot access the Live recording lock. Check for another PingDiff window and run as administrator.") from exc
     if win32api.GetLastError()==183:
         handle.Close()
         raise RuntimeError("Live is running in another PingDiff window. Stop it there first.")

@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.7.6]
+
+[Download PingDiff.exe for Windows x64](https://github.com/OnlyCredit/PingDiff/releases/download/windows-3.7.6/PingDiff.exe)
+
+- Fixed an address validation error that could occur when a saved provider test address reached the firewall selection. This includes Bogotá and older test entries.
+- Explorer now keeps your staged addresses if you accidentally select only ping targets.
+- Live shows a clearer message when Windows denies access to the recording lock.
+
+**Updating** — Stop Live and close older copies before opening the new executable. Review changes between matches. You can keep your saved settings.
+
+The Windows app is unsigned and requires administrator access. A SHA-256 checksum is included below.
+
 ## [3.7.5]
 
 [Download PingDiff.exe for Windows x64](https://github.com/OnlyCredit/PingDiff/releases/download/windows-3.7.5/PingDiff.exe)

@@ -8,7 +8,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk as t, messagebox
 from . import regions, firewall as fw
-from .store import HOSTS
+from .store import HOSTS, is_ping_target
 
 PROBE_CITIES = frozenset(HOSTS.values())
 from . import zones
@@ -223,10 +223,10 @@ class Selector:
         self.groups = defaultdict(list)
         self.ips = defaultdict(set)
         self.city = {}
-        for ip, name, country in self.s.rows(
-            "select address,city,country from catalog where city!='' and status in ('Community','Infrastructure')"
+        for ip, name, country, source in self.s.rows(
+            "select address,city,country,source from catalog where city!='' and status in ('Community','Infrastructure')"
         ):
-            if ip not in HOSTS:
+            if not is_ping_target(ip, source):
                 self.ips[name, country].add(fw.norm(ip))
         for key, (reg, name, cc) in regions.LOCATIONS.items():
             if reg != "other" and self.ips.get((name, cc)):

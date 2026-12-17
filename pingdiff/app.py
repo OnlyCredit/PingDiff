@@ -10,7 +10,7 @@ from tkinter import (
 )
 import os, sys, threading, logging, tempfile, ctypes, copy
 from datetime import timedelta
-from .store import Store, FIELDS, HOSTS, Path, datetime, now, json, csv, export, address
+from .store import is_ping_target, Store, FIELDS, HOSTS, Path, datetime, now, json, csv, export, address
 from . import regions, theme, game, firewall as fw, recorder, zones
 
 BG = "#101114"
@@ -958,7 +958,7 @@ class App:
         current = getattr(self, "browse_city", None)
 
         def entry(r):
-            if r[1] in HOSTS:
+            if is_ping_target(r[1], r[6]):
                 return "Ping target"
             if r[7] == "Observed":
                 return "Observed IP"
@@ -1001,7 +1001,7 @@ class App:
                     values=vals,
                     tags=(
                         "stripe" if i % 2 else "",
-                        "Target" if r[1] in HOSTS else r[7],
+                        "Target" if is_ping_target(r[1], r[6]) else r[7],
                     ),
                 )
             if not results:
@@ -1071,11 +1071,11 @@ class App:
                     typ == "All entries"
                     or typ == "Individual IPs"
                     and "/" not in r[1]
-                    and r[1] not in HOSTS
+                    and not is_ping_target(r[1], r[6])
                     or typ == "IP ranges"
                     and "/" in r[1]
                     or typ == "Ping targets"
-                    and r[1] in HOSTS
+                    and is_ping_target(r[1], r[6])
                 )
             ]
             matches.sort(
@@ -1083,7 +1083,7 @@ class App:
                     not r[8],
                     not r[2],
                     r[2],
-                    r[1] not in HOSTS,
+                    not is_ping_target(r[1], r[6]),
                     "/" in r[1],
                     r[5],
                 )
@@ -1163,7 +1163,10 @@ class App:
 
         def stage(all_results=False):
             rows = results if all_results else g.selected()
-            addrs = [x[1] for x in rows if x[1] not in HOSTS]
+            addrs = [x[1] for x in rows if not is_ping_target(x[1], x[6])]
+            if not addrs:
+                raise ValueError("Choose IP addresses or networks. Ping targets are for testing only.")
+            excluded = len(rows) - len(addrs)
             if (
                 addrs
                 and self.pending
@@ -1173,10 +1176,8 @@ class App:
             ):
                 addrs += self.pending
             self.pending = list(dict.fromkeys(addrs))
-            if len(self.pending) != len(rows):
-                self.status.config(text="Provider hostnames excluded")
-            if not self.pending:
-                raise ValueError("Choose IP addresses or networks.")
+            if excluded:
+                self.status.config(text=f"Skipped {excluded} ping targets.")
             self.go(5)
 
         for w in searchbar.winfo_children():
@@ -1392,10 +1393,10 @@ class App:
             ranges = {
                 r[0]
                 for r in self.s.rows(
-                    "select address from catalog where city=? and status in ('Community','Infrastructure')",
+                    "select address,source from catalog where city=? and status in ('Community','Infrastructure')",
                     name,
                 )
-                if r[0] not in HOSTS
+                if not is_ping_target(r[0], r[1])
             }
             path = self.s.get("game") or ""
             self.s.set("last_attempt_city", name)

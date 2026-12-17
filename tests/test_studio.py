@@ -1,3 +1,4 @@
+from uuid import uuid4
 from pingdiff.store import Store, SEED, FIELDS, json, csv, export, now, Path
 from pingdiff import firewall as fw, recorder
 from unittest.mock import Mock, patch
@@ -106,6 +107,7 @@ class Studio(unittest.TestCase):
             export(p, list("abcdefgh"), rows)
             self.assertIn("Blocked", p.read_text())
 
+    @patch.object(recorder, "LIVE_MUTEX", "PingDiffTest-" + uuid4().hex)
     def test_audit_recovery(self):
         f = self.s.path / "connection-audit.txt"
         f.write_text("2")

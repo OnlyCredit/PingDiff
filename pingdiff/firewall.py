@@ -4,7 +4,7 @@ import base64, json, subprocess, ipaddress, os
 from pathlib import Path
 import logging, re, winreg
 from functools import lru_cache
-from .store import now
+from .store import now, is_ping_target
 
 
 def ps(script, data=None, timeout=120):
@@ -238,7 +238,7 @@ def norm(s):
 
 
 def plan(old, action, addresses, program):
-    selected = set(map(norm, addresses))
+    selected = {norm(ip) for ip in addresses if not is_ping_target(ip)}
     ips = sorted(selected)
     if not ips:
         raise ValueError("Choose IP addresses or networks")

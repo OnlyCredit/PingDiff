@@ -50,10 +50,20 @@ def now():
     return datetime.now().isoformat(" ", timespec="seconds")
 
 
+def is_ping_target(value, source=""):
+    """Older catalogs may retain targets that are no longer in HOSTS."""
+    if (source or "").strip().casefold() == "ping target":
+        return True
+    if value in HOSTS:
+        return True
+    # Accept fully qualified DNS names without treating arbitrary text as an IP.
+    return isinstance(value, str) and value.strip().rstrip(".").lower() in HOSTS
+
+
 def address(value):
     v = value.strip()
-    if v in HOSTS:
-        return v
+    if is_ping_target(v):
+        return v.rstrip(".").lower()
     n = ipaddress.ip_network(v)
     if n.prefixlen == 0:
         raise ValueError("Default routes are excluded")
@@ -328,7 +338,7 @@ class Store:
             for addr, city, src in self.rows(
                 "select address,city,source from catalog where status!='Observed'"
             ):
-                if addr in HOSTS:
+                if is_ping_target(addr, src):
                     continue
                 try:
                     network = ipaddress.ip_network(addr, False)
