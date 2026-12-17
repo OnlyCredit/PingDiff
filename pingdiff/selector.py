@@ -9,6 +9,8 @@ import tkinter as tk
 from tkinter import ttk as t, messagebox
 from . import regions, firewall as fw
 from .store import HOSTS
+
+PROBE_CITIES = frozenset(HOSTS.values())
 from . import zones
 from .globe import Globe, PLACES
 
@@ -78,7 +80,7 @@ def scoped(rule, path):
     )
 
 
-def make_plan(old, path, block, release, owners=None):
+def make_plan(old, path, block, release, owners=None, index=None, batches=None):
     if block & release:
         raise ValueError(
             "Two locations share an address with conflicting changes. Review their ranges in Explorer."
@@ -90,16 +92,39 @@ def make_plan(old, path, block, release, owners=None):
             result.append(rule)
             continue
         # Keep already-blocked networks in their original batch.
-        keep = [x for x in rule["ips"] if fw.norm(x) not in release]
-        pending.difference_update(map(fw.norm, keep))
+        ips = rule["ips"]
+        networks = index.get(id(rule)) if index else None
+        if networks is not None and networks.isdisjoint(release):
+            if pending:
+                pending.difference_update(networks)
+            result.append(rule)
+            continue
+        if not release:
+            pending.difference_update(map(fw.norm, ips))
+            result.append(rule)
+            continue
+        keep = []
+        for raw in ips:
+            ip = fw.norm(raw)
+            if ip not in release:
+                keep.append(raw)
+                pending.discard(ip)
         if keep:
-            result.append(dict(rule, ips=keep))
+            result.append(rule if len(keep) == len(ips) else dict(rule, ips=keep))
     names = {r["name"] for r in result}
     # Keep each new batch within one country so switching countries leaves
     # unrelated batches alone. Existing batches remain stable until edited.
     groups = defaultdict(list)
-    for ip in sorted(pending):
-        groups[owners.get(ip, "") if owners else ""].append(ip)
+    if batches is not None and len(pending) > 5000:
+        # Cache only the immutable catalog order, never a previous selection.
+        if not batches:
+            for ip in sorted(owners):
+                batches.setdefault(owners[ip], []).append(ip)
+        for cc, networks in batches.items():
+            groups[cc] = [ip for ip in networks if ip in pending]
+    else:
+        for ip in sorted(pending):
+            groups[owners.get(ip, "") if owners else ""].append(ip)
     for cc, ips in sorted(groups.items()):
         prefix = "PingDiff Locations" + (" " + cc if cc else "")
         n = 1
@@ -117,6 +142,25 @@ def make_plan(old, path, block, release, owners=None):
             )
             n += 1
     return result
+
+
+def saved_choices(store):
+    # Preserve original settings on disk if an interrupted import left bad data.
+    def read(key, empty):
+        try:
+            data = json.loads(store.get(key, json.dumps(empty)))
+        except (TypeError, ValueError, RecursionError):
+            return empty
+        return data if isinstance(data, type(empty)) else empty
+
+    favorites = {k for k in read("pinned", []) if isinstance(k, str)}
+    presets = {
+        name: choices
+        for name, choices in read("presets", {}).items()
+        if isinstance(choices, dict) and choices
+        and all(isinstance(v, bool) or (type(v) is int and v in (0, 1)) for v in choices.values())
+    }
+    return favorites, presets
 
 
 class Selector:
@@ -139,6 +183,7 @@ class Selector:
                 self.city,
                 self.countries,
                 self.owners,
+                self.shared_ips,
                 self.multi,
             )
         else:
@@ -149,6 +194,7 @@ class Selector:
                 self.city,
                 self.countries,
                 self.owners,
+                self.shared_ips,
                 self.multi,
             ) = cached
         if self.a.collapsed is None:
@@ -166,10 +212,10 @@ class Selector:
             name, cc = self.city[k]
             label = COUNTRIES.get(cc, cc or "Other")
             self.search_text[k] = f"{name} {cc} {region} {label}".casefold()
+        self.batches = {}
         self.cache = None
         self.scheduled = None
-        self.favorites = set(json.loads(self.s.get("pinned", "[]")))
-        self.presets = json.loads(self.s.get("presets", "{}"))
+        self.favorites, self.presets = saved_choices(self.s)
         self.build()
         self.sync()
 
@@ -192,10 +238,13 @@ class Selector:
             self.groups["other"].append(key)
         self.countries = defaultdict(list)
         self.owners = {}
+        self.shared_ips = set()
         for key, loc in self.city.items():
             cc = loc[1]
             self.countries[cc].append(key)
             for ip in self.ips[loc]:
+                if ip in self.owners:
+                    self.shared_ips.add(ip)
                 self.owners.setdefault(ip, cc if cc in COUNTRIES else "")
         self.multi = {cc for cc, keys in self.countries.items() if len(keys) > 1}
 
@@ -247,6 +296,7 @@ class Selector:
                     "Blocked",
                     "Partial",
                     "Pending",
+                    "Testable",
                     "Has ping",
                     "Under 100 ms",
                     "No reply",
@@ -351,7 +401,10 @@ class Selector:
             command=self.a.toggle,
         )
         self.live_button.pack(side="right", ipady=3, padx=8)
+        self.signal_icons = {}
         self.info = t.Frame(p)
+        self.quick = t.Frame(self.info)
+        self.quick_choices()
         self.info.pack(fill="x", pady=(0, 8))
         self.clear_button = t.Button(
             self.info, text="Clear filters", command=self.clear_filters
@@ -390,6 +443,8 @@ class Selector:
             footer, bg="#171a20", fg=MUTE, font=("Segoe UI", 9), anchor="w"
         )
         self.note.pack(fill="x")
+        self.note.bind("<Button-1>", self.add_backup)
+        self.backup_key = None
         style = t.Style()
         style.configure(
             "Simple.Treeview", rowheight=44, font=("Segoe UI", 11), indent=14
@@ -426,6 +481,10 @@ class Selector:
             self.headings[key] = title.upper()
             w.heading(key, text=title.upper(), anchor="w")
             w.column(key, width=width, minwidth=70)
+        self.hover_key = ""
+        w.tag_configure("hover", background="#282e3b")
+        w.bind("<Motion>", self.hover_row)
+        w.bind("<Leave>", lambda e: self.hover_row(None))
         for tag, bg, fg in [
             ("group", "#24262c", "#dce5ee"),
             ("plain", "#16181e", INK),
@@ -503,6 +562,8 @@ class Selector:
                 == {"Open": "off", "Blocked": "on", "Partial": "part"}[mode]
             )
         ping = self.a.times.get(name)
+        if mode == "Testable":
+            return name in PROBE_CITIES
         if mode == "No reply":
             return name in self.a.times and ping is None
         return ping is not None and (mode == "Has ping" or ping < 100)
@@ -550,12 +611,6 @@ class Selector:
         target = next((k for k in keys if k in PLACES), None)
         if target:
             self.globe.center(target)
-        if only:
-            self.note.config(
-                text="Keeping "
-                + COUNTRIES.get(cc, cc)
-                + " open. Review before applying."
-            )
 
     def is_blocked(self, k):
         return self.edits.get(k, self.current[k] == "on")
@@ -571,7 +626,38 @@ class Selector:
                 self.tree.set(k, "time", self.local(k))
                 self.tree.item(k, image=self.row_icon(k))
 
+    def quick_choices(self):
+        for widget in self.quick.winfo_children():
+            widget.destroy()
+        keys = sorted(self.favorites.intersection(self.city), key=self.city.get)
+        if not keys:
+            self.quick.pack_forget()
+            return
+        self.quick.pack(side="left", padx=(0,12))
+        t.Label(self.quick, text="Keep only", style="Muted.TLabel").pack(side="left", padx=(0,8))
+        for key in keys[:3]:
+            t.Button(self.quick, text=self.city[key][0], cursor="hand2",
+                     command=lambda k=key: self.only(k)).pack(side="left", padx=(0,6))
+
     def row_icon(self, k):
+        base = self.location_icon(k)
+        ms = self.a.times.get(self.city[k][0])
+        if ms is None and not self.a.times:
+            return base
+        level = 0 if ms is None else 4 if ms < 60 else 3 if ms < 100 else 2 if ms < 160 else 1
+        key = str(base), level
+        if key not in self.signal_icons:
+            w, h = self.a.theme.favorite_icons["off",True].width(), base.height()
+            icon = tk.PhotoImage(master=self.tree, width=w+21, height=h)
+            icon.tk.call(str(icon), "copy", str(base))
+            color = ("", "#ff7983", "#ffc165", "#63d5e5", "#57dea4")[level]
+            for i in range(4 if level else 0):
+                x, y = w+3+4*i, h//2+6
+                icon.put(color if i < level else "#414958", to=(x,y-4-3*i,x+3,y))
+            self.signal_icons[key] = icon
+        return self.signal_icons[key]
+
+    def location_icon(self, k):
         state = self.current[k]
         if k in self.edits:
             state = "on" if self.edits[k] else "off"
@@ -593,11 +679,11 @@ class Selector:
 
     def pin(self, k):
         self.favorites.symmetric_difference_update({k})
+        self.quick_choices()
         self.s.set("pinned", json.dumps(sorted(self.favorites)))
         self.refresh(True)
 
     def stage(self, choices):
-        self.starred.set(False)
         if not choices.keys() & self.city.keys():
             raise ValueError("This preset no longer matches the catalog.")
         self.edits.clear()
@@ -613,10 +699,8 @@ class Selector:
         self.stage({key: key != k for key in self.city})
         self.tree.focus(k)
         self.tree.see(k)
-        self.globe.center(k)
-        self.note.config(
-            text="Keeping " + self.city[k][0] + " open. Review before applying."
-        )
+        self.globe.fly_to(k)
+
 
     def save_preset(self):
         if not self.known and len(self.edits) != len(self.city):
@@ -713,7 +797,7 @@ class Selector:
             return "break"
         self.tree.focus(k)
         self.tree.see(k)
-        self.globe.center(k)
+        self.globe.fly_to(k)
         name = self.city[k][0]
         m = self.menu(self.tree)
         m.add_command(label=f"{name}   ·   {self.local(k)} local", state="disabled")
@@ -814,7 +898,7 @@ class Selector:
         if self.globe.live != k:
             self.globe.live = k
             if k:
-                self.globe.center(k)
+                self.globe.fly_to(k)
             else:
                 self.globe.draw()
         detail = (
@@ -842,18 +926,13 @@ class Selector:
         rows = self.ranked()
         if len(rows) <= 3:
             return
-        names = ", ".join(name for _, name, _ in rows[:3])
-        if not messagebox.askokcancel(
-            "Keep fastest 3",
-            f"Keep {names} open and stage blocks for {len(rows) - 3} slower tested locations?\n\nThis replaces pending choices for tested cities. Other locations stay unchanged. Review before applying. Matchmaking may choose another city.",
-        ):
-            return
         for i, (_, name, k) in enumerate(rows):
             want = i >= 3
             self.edits.pop(k, None)
             if not self.known or self.current[k] != ("on" if want else "off"):
                 self.edits[k] = want
         self.refresh(True)
+        self.a.status.config(text="Fastest three kept open in this view. Untested locations are unchanged.")
 
     def sort_column(self, key):
         if key not in ("#0", "country", "time", "ping"):
@@ -911,7 +990,7 @@ class Selector:
             self.tree.focus(k)
             self.toggle(k)
             if self.a.show_globe:
-                self.globe.center(k)
+                self.globe.fly_to(k)
         return "break"
 
     def keyboard(self, e):
@@ -923,8 +1002,19 @@ class Selector:
                 self.fold_one(k[1:])
         elif k in self.city:
             self.toggle(k)
-            self.globe.center(k)
+            self.globe.fly_to(k)
         return "break"
+
+    def hover_row(self, event):
+        key = self.tree.identify_row(event.y) if event else ""
+        if key == self.hover_key:
+            return
+        previous, self.hover_key = self.hover_key, key
+        for k in (previous, key):
+            if k in self.base_tags and self.tree.exists(k):
+                tag, _ = self.row_state(k)
+                tags = (tag, "hover") if k == key else (tag,)
+                self.tree.item(k, tags=tags)
 
     def row_state(self, k):
         state = self.current[k]
@@ -936,6 +1026,8 @@ class Selector:
                 if self.edits[k]
                 else ("off", "clear", "Will unblock")
             )
+        elif self.a.inflight and k in self.a.inflight[2]:
+            return ("block", "Blocking…") if state == "on" else ("clear", "Opening…")
         elif state == "on":
             tag, status = "blocked", "Blocked"
         elif state == "part":
@@ -996,7 +1088,9 @@ class Selector:
         self.a.fire_badge.config(
             text="●   "
             + (
-                "Firewall ready"
+                "Applying changes" if self.a.writing
+                else "Verifying changes" if self.a.inflight
+                else "Firewall ready"
                 if ready
                 else "Checking firewall"
                 if self.a.checking
@@ -1009,6 +1103,7 @@ class Selector:
         w = self.tree
         pos = w.yview()[0]
         focus = w.focus()
+        self.hover_key = ""
         self.base_tags = {}
         w.delete(*w.get_children())
         query = self.q.get().strip().casefold()
@@ -1064,6 +1159,7 @@ class Selector:
             self.a.ping_run
             or self.a.times
             or self.a.group_countries
+            or self.favorites
             or self.active_filters
         ):
             self.info.pack(fill="x", pady=(0, 8), before=self.scroll)
@@ -1073,15 +1169,17 @@ class Selector:
             text=(
                 "Testing ping… Results appear as locations reply."
                 if self.a.ping_run
-                else f"Lowest test ping   •   {ranked[0][1]}   /   {ranked[0][0]:.1f} ms"
+                else f"Fastest   ·   {ranked[0][1]}   {ranked[0][0]:.0f} ms"
                 if ranked
+                else "No provider test for this selection"
+                if order and not any(self.city[k][0] in PROBE_CITIES for k,_ in order)
                 else "No ping results for this view"
                 if self.active_filters and self.a.times
                 else "No provider replies. Try Test Ping again."
                 if self.a.times
                 else "Night   •   2–7 AM local time"
                 if night
-                else "Check to block   •   Right-click for options"
+                else "" if self.favorites else "Check to block   •   Right-click for options"
             )
         )
         priority = {k: i for i, (_, _, k) in enumerate(ranked)}
@@ -1148,6 +1246,7 @@ class Selector:
                 if timing is not None
                 else "No reply"
                 if name in self.a.times
+                else "No target" if name not in PROBE_CITIES
                 else "—"
             )
             w.insert(
@@ -1199,6 +1298,51 @@ class Selector:
         self.clearing = False
         self.refresh(True)
 
+    def add_backup(self, event=None):
+        key = self.backup_key
+        if key is None or self.a.inflight or self.a.ping_run or not self.known:
+            return
+        self.edits.pop(key, None)
+        if self.current[key] != "off":
+            self.edits[key] = False
+        self.a.collapsed.discard(self.city[key][1])
+        self.clear_filters()
+        self.tree.focus(key)
+        self.tree.see(key)
+
+    def availability(self):
+        self.backup_key = None
+        self.note.config(fg=MUTE, cursor="")
+        if not self.known or self.a.inflight or self.a.ping_run or self.a.rec:
+            return
+        opened = []
+        partial = 0
+        for key, state in self.current.items():
+            if key not in self.edits and state == "part":
+                partial += 1
+            elif not self.is_blocked(key):
+                opened.append(key)
+        if not opened:
+            self.note.config(text=("Plan   ·   " if self.edits else "") + "No fully open locations. Matchmaking may fail.", fg=GOLD)
+        elif len(opened) == 1:
+            key = opened[0]
+            name = self.city[key][0]
+            text = f"Only {name} open" if not partial else f"{name} open · {partial} partial"
+            group = next((cities for region,cities in self.groups.items() if region != "other" and key in cities), [])
+            choices = [(self.a.times[self.city[k][0]], k) for k in group
+                       if k != key and self.a.times.get(self.city[k][0]) is not None]
+            if choices:
+                ms, self.backup_key = min(choices)
+                text += f"    +  Open {self.city[self.backup_key][0]}  ({ms:.0f} ms)"
+                self.note.config(cursor="hand2",fg=GREEN)
+            else:
+                text += "   ·   Queues may take longer"
+                self.note.config(fg=GOLD)
+            self.note.config(text=("Plan   ·   " if self.edits else "") + text)
+        elif self.edits and self.edits.keys() <= self.match_keys:
+            self.note.config(text=f"{len(opened)} of {len(self.city)} locations fully open after applying" +
+                             (f"   ·   {partial} partial" if partial else ""))
+
     def update_footer(self, count):
         app = self.a
         if app.draft_snapshot != self.edits:
@@ -1206,6 +1350,18 @@ class Selector:
             del app.undo_steps[:-40]
             app.redo_steps.clear()
             app.draft_snapshot = self.edits.copy()
+        if not (self.edits or app.inflight or app.writing):
+            self.apply_btn.pack_forget()
+        elif not self.apply_btn.winfo_manager():
+            self.apply_btn.pack(side="right", ipady=5, before=self.apply_btn.master.pack_slaves()[0])
+        for button, visible, gap in (
+            (self.reset_btn, bool(self.edits), 8),
+            (self.undo_btn, bool(app.undo_steps or app.redo_steps), 4),
+        ):
+            if visible and not button.winfo_manager():
+                button.pack(side="right", before=self.summary, ipady=5, padx=gap)
+            elif not visible:
+                button.pack_forget()
         self.undo_btn.configure(
             state="normal" if app.undo_steps and not app.writing else "disabled"
         )
@@ -1231,6 +1387,9 @@ class Selector:
             )
             + (f"   ·   {hidden} hidden" if hidden else "")
         )
+        if app.inflight:
+            phase = "Applying" if app.writing else "Checking"
+            self.summary.config(text=f"{phase} {len(app.inflight[2])} changes   •   {n} queued for review")
         if self.a.last_apply and not n and self.known:
             self.summary.config(text=f"{count} locations    •    {self.a.last_apply}")
         if self.a.rule_error:
@@ -1254,9 +1413,11 @@ class Selector:
             if hidden
             else "Checked servers are blocked after you apply changes."
         )
+        self.availability()
         self.reset_btn.config(state="normal" if n else "disabled")
-        can_apply = n and self.known and not self.a.rec and not self.a.ping_run
-        self.apply_btn.config(state="normal" if can_apply else "disabled")
+        can_apply = n and self.known and self.a.rules is not None and not self.a.rec and not self.a.ping_run
+        self.apply_btn.config(state="normal" if can_apply else "disabled",
+                              text="Applying…" if app.writing else "Checking…" if app.inflight else "Review & apply")
         # Browsing and filtering do not invalidate an already prepared preview.
         if (
             can_apply
@@ -1271,22 +1432,38 @@ class Selector:
             self.scheduled = None
         self.cache = None
         if can_apply:
-            self.scheduled = self.tree.after(160, self.prepare)
+            self.scheduled = self.tree.after(65, self.prepare)
 
     def prepare(self):
         self.scheduled = None
-        if self.known and self.edits and self.edits.keys() <= self.city.keys():
-            self.cache = (self.a.rules, self.path, dict(self.edits), self.plan())
+        if self.a.rules is not None and self.known and self.edits and self.edits.keys() <= self.city.keys():
+            try:
+                self.cache = (self.a.rules, self.path, dict(self.edits), self.plan())
+            except ValueError:
+                # A transient conflict while editing should only surface on Review.
+                self.cache = None
 
     def sync(self):
+        if self.a.inflight and self.path == self.a.inflight[0]:
+            _, previous, submitted = self.a.inflight
+            self.current = {k: previous.get(k, "off") for k in self.city}
+            self.current.update({k: "on" if v else "off" for k,v in submitted.items()})
+            self.known = True
+            self.refresh()
+            return
         active = set()
+        # Snapshot-specific index. A changed snapshot always gets a new index.
+        self.indexed_rules = self.a.rules
+        self.network_index = {}
         for r in self.a.rules or []:
             if scoped(r, self.path):
-                active.update(fw.norm(x) for x in r["ips"])
+                networks = frozenset(map(fw.norm, r["ips"]))
+                self.network_index[id(r)] = networks
+                active.update(networks)
         self.known = self.a.rules is not None and bool(self.path)
         for k, loc in self.city.items():
             ips = self.ips[loc]
-            n = len(active & ips)
+            n = len(active & ips) if active else 0
             self.current[k] = "on" if n == len(ips) else "part" if n else "off"
             if (
                 self.known
@@ -1343,15 +1520,17 @@ class Selector:
                 + " / "
                 + cc
             )
-        protected = set()
-        for key, loc in self.city.items():
-            if not self.edits.get(key, self.current[key] == "on"):
-                protected.update(self.ips[loc])
-        shared = block & protected
+        candidates = block & self.shared_ips
+        shared = set()
+        if candidates:
+            for key, loc in self.city.items():
+                if not self.edits.get(key, self.current[key] == "on"):
+                    shared.update(self.ips[loc] & candidates)
         if shared:
             changes.append(
                 f"Excluded {len(shared)} exact ranges shared with unchecked locations."
             )
             block.difference_update(shared)
-        new = make_plan(self.a.rules, self.path, block, release, self.owners)
+        index = self.network_index if getattr(self, "indexed_rules", None) is self.a.rules else None
+        new = make_plan(self.a.rules, self.path, block, release, self.owners, index, self.batches)
         return new, "\n".join(changes)

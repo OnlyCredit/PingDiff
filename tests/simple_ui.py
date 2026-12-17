@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as d:
     a.go(1)
     assert a.active==7
     a.go(7)
-    with patch.object(
+    with patch("pingdiff.probes.echo", return_value=[5,6,7]), patch.object(
         fw,
         "tcp",
         side_effect=lambda h, n: [2, 3, 4] if HOSTS[h] == "Chicago" else [5, 6, 7],
@@ -64,15 +64,16 @@ with tempfile.TemporaryDirectory() as d:
     assert a.picker.tree.set("us-chicago", "ping") == "3.0 ms"
     assert len(a.s.rows("select * from mp")) == len(HOSTS)
     a.picker.reset()
-    with patch.object(msg, "askokcancel", return_value=False):
+    with patch.object(msg, "askokcancel", side_effect=AssertionError("unexpected popup")):
         button("Keep fastest 3")
-    assert not a.location_edits
-    with patch.object(msg, "askokcancel", return_value=True):
+        a.picker.undo_btn.invoke()
+        assert not a.location_edits
         button("Keep fastest 3")
     assert sum(a.location_edits.values()) == len(HOSTS) - 3
     assert not a.location_edits.get("us-chicago")
     assert a.location_edits["us-virginia"]
-    assert "co-bogota" not in a.location_edits
+    assert "br-rio" not in a.location_edits
+    assert a.picker.tree.set("co-bogota","ping") == "6.0 ms"
     from types import SimpleNamespace
 
     a.rec = SimpleNamespace(running=True, error="")

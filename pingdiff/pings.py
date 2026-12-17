@@ -2,7 +2,8 @@
 
 from queue import SimpleQueue, Empty
 from threading import Thread, Event, BoundedSemaphore
-from . import firewall
+from . import firewall, probes
+from time import monotonic
 
 # A cancelled request can still be inside Windows DNS or connect(). Limit
 # outstanding work across quick retries, including those in-flight calls.
@@ -11,6 +12,7 @@ _slots = BoundedSemaphore(16)
 
 class PingRun:
     def __init__(self, hosts, preferred):
+        self.deadline = monotonic() + 35
         self.stopped = Event()
         self.pending = SimpleQueue()
         self.ready = SimpleQueue()
@@ -37,7 +39,8 @@ class PingRun:
                 except Empty:
                     return
                 try:
-                    samples = [v if v >= 0 else None for v in firewall.tcp(host, 3)]
+                    test = probes.echo if host in probes.ECHO else firewall.tcp
+                    samples = [v if v >= 0 else None for v in test(host, 3)]
                     item = (city, host, samples, "")
                 except OSError:
                     item = (city, host, [], "Network error")

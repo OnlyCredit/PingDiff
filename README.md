@@ -24,15 +24,27 @@ No Python or installer needed · [Release notes and SHA-256 checksum](https://gi
 
 **Shortcuts** — Ctrl+F searches, Ctrl+Z undoes and Ctrl+Y redoes pending selections. Click the pending count to see hidden changes.
 
+## 📶 Read your ping results
+
+**Test Ping** checks 87 regional test addresses across 121 listed locations. Choose **Testable** to show just those locations. Tests use TCP port 443 or ICMP echo. Real game latency can differ.
+
+| Result | Meaning |
+| --- | --- |
+| **42 ms** | Average of the replies received from a regional test address. |
+| **No reply** | The test received no response. The game may still connect. |
+| **No target** | This location has no dedicated public test address in PingDiff. |
+| **—** | No completed measurement yet. |
+
 ## 🌍 Find a server
 
 | What you want | What to do |
 | --- | --- |
-| Compare nearby options | **Test Ping** measures responses from provider test hosts. In-game ping can differ. A missing reply doesn’t prove a server is offline. |
+| Compare nearby options | After testing, **Keep fastest 3** stages blocks for slower locations with replies in the current view. Other locations keep their previous choices. Use **Undo** before applying. |
 | Block one country | Select it under **All countries**, then click **Block shown**. Other locations keep their settings. |
 | Leave one city open | Right-click the city and choose **Only this server**. This stages blocks everywhere else and can make matchmaking fail. |
+| Stuck searching with one location open? | After testing, click the **+ Open** suggestion below the list if available. Review the second location before applying. |
 | Switch setups quickly | Use **Presets → Save current selection**. Review and apply after loading a preset. |
-| Find favorites or nighttime locations | Right-click a city to add a favorite. **Night** shows 2–7 AM local time. It doesn’t measure player counts. |
+| Find favorites or nighttime locations | Right-click a city to add a favorite. **Keep only** stages a switch to a pinned city. **Night** shows 2–7 AM local time. It doesn’t measure player counts. |
 
 <details>
 <summary><strong>🌐 Globe and live connections</strong></summary>
@@ -74,4 +86,4 @@ The smoke check uses temporary data. The optional `tests/live_ui.py` check conta
 
 </details>
 
-[License](LICENSE) · [Third-party notices](THIRD_PARTY_LICENSES/) · [Release history](CHANGELOG.md)
+[Regional test references](PROVIDERS.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_LICENSES/) · [Release history](CHANGELOG.md)

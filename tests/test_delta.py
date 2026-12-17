@@ -16,6 +16,13 @@ class Delta(TestCase):
         self.db.execute("create table snapshots(stamp, config)")
         self.store = SimpleNamespace(db=self.db)
 
+    def test_readback(self):
+        reordered = [dict(r, ips=r["ips"][::-1]) for r in self.rows[::-1]]
+        self.assertTrue(f.same_rules(reordered, self.rows))
+        self.assertFalse(f.same_rules(self.rows + self.rows[:1], self.rows))
+        reordered[0]["ips"].pop()
+        self.assertFalse(f.same_rules(reordered, self.rows))
+
     def test_no_write_or_backup_for_reorder(self):
         write = Mock()
         new = [dict(r, ips=r["ips"][::-1]) for r in self.rows[::-1]]

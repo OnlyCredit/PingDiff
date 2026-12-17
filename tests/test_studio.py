@@ -113,7 +113,7 @@ class Studio(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 recorder.restore_stale(str(self.s.path))
         self.assertTrue(f.exists())
-        with patch.object(recorder, "_run", return_value=Mock(returncode=0)) as run:
+        with patch.object(recorder, "_run", return_value=Mock(returncode=0, stdout="")) as run:
             recorder.restore_stale(str(self.s.path))
             self.assertIn("/failure:enable", run.call_args.args[0])
             self.assertIn("/success:disable", run.call_args.args[0])

@@ -67,7 +67,7 @@ class Streamline(unittest.TestCase):
         self.assertEqual(a.toggle.call_count, 2)
 
     def test_targets(self):
-        self.assertEqual(len(set(HOSTS.values())), 49)
+        self.assertEqual(len(set(HOSTS.values())), 87)
         self.assertEqual(HOSTS["compute.us-central1.rep.googleapis.com"], "Iowa")
         with TemporaryDirectory() as d:
             for _ in range(2):
@@ -76,6 +76,6 @@ class Streamline(unittest.TestCase):
                     len(
                         s.rows("select address from catalog where source='Ping target'")
                     ),
-                    49,
+                    len(HOSTS),
                 )
                 s.db.close()

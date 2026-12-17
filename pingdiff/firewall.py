@@ -263,28 +263,48 @@ def plan(old, action, addresses, program):
     return out
 
 
+def same_rules(actual, expected):
+    """Verify every rule, preserving duplicate counts and ignoring Windows ordering."""
+    def signature(rules):
+        return sorted(
+            (
+                r["name"].casefold(),
+                r["program"].casefold(),
+                r["action"],
+                r["enabled"],
+                tuple(sorted(map(norm, r["ips"]))),
+            )
+            for r in rules
+        )
+
+    return signature(actual) == signature(expected)
+
+
 def changes(old, new):
     """Group by display name because Windows can store duplicates under one name."""
     from collections import Counter, defaultdict
 
     def index(rows):
-        groups = defaultdict(Counter)
+        groups = defaultdict(list)
         for row in rows:
             name = row["name"]
             if not re.fullmatch(r"PingDiff .+ #\d+", name, re.I):
                 raise ValueError("Unexpected managed rule name")
-            signature = (
-                name,
-                row["program"],
-                row["action"],
-                row["enabled"],
-                tuple(sorted(map(norm, row["ips"]))),
-            )
-            groups[name.lower()][signature] += 1
+            groups[name.lower()].append(row)
         return groups
 
+    def signatures(group):
+        return Counter(
+            (r["name"], r["program"], r["action"], r["enabled"],
+             tuple(sorted(map(norm, r["ips"])))) for r in group
+        )
+
     before, after = index(old), index(new)
-    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+    changed = set(before) ^ set(after)
+    for key in before.keys() & after.keys():
+        a, b = before[key], after[key]
+        if a != b and signatures(a) != signatures(b):
+            changed.add(key)
     return tuple(
         [r for r in rows if r["name"].lower() in changed] for rows in (old, new)
     )
@@ -347,16 +367,30 @@ def apply(store, old, new, read=current, write=None):
 def tcp(host, count):
     import socket, time
 
-    targets = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-    by_family = {}
-    for target in targets:
-        by_family.setdefault(target[0], target)
-    targets = list(by_family.values())
+    try:
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        if exc.errno != socket.EAI_AGAIN:
+            raise
+        time.sleep(.15)
+        answers = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    # Prefer one address per family first. Rotate through other DNS answers
+    # after a miss, keeping at most two connect attempts per sample.
+    first, backups, seen = {}, [], set()
+    for target in answers:
+        if target[4] in seen:
+            continue
+        seen.add(target[4])
+        if target[0] in first:
+            backups.append(target)
+        else:
+            first[target[0]] = target
+    targets = list(first.values()) + backups
     samples = []
     for sample in range(count):
         if sample:
             time.sleep(0.075)
-        for target in targets:
+        for target in targets[:2]:
             try:
                 with socket.socket(*target[:3]) as sock:
                     sock.settimeout(2)
@@ -370,4 +404,5 @@ def tcp(host, count):
             break
         else:
             samples.append(-1)
+            targets = targets[2:] + targets[:2]
     return samples

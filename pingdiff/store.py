@@ -1,7 +1,7 @@
 import csv, json, sqlite3, ipaddress, statistics
 from pathlib import Path
 from datetime import datetime
-from . import regions
+from . import regions, probes
 
 SEED = Path(__file__).resolve().parents[1] / "data" / "pik_seed_catalog.json"
 FIELDS = "address city country region provider source status favorite team".split()
@@ -29,7 +29,18 @@ GCP = {
     "me-central1": "Doha",
     "me-central2": "Dammam",
 }
+# Regional provider estimates only, never game server addresses.
+AWS = {
+    "ca-west-1": "Calgary",
+    "af-south-1": "Cape Town",
+    "ap-east-1": "Hong Kong",
+    "ap-south-2": "Hyderabad",
+    "eu-west-1": "Ireland",
+    "me-south-1": "Bahrain",
+}
 HOSTS = {
+    **probes.EXTRA,
+    **{f"ec2.{region}.amazonaws.com": city for region, city in AWS.items()},
     **VULTR,
     **{f"compute.{region}.rep.googleapis.com": city for region, city in GCP.items()},
 }
@@ -136,7 +147,7 @@ class Store:
                     except ValueError:
                         pass
                 self.set("seed1", "yes")
-        if not self.get("regional_probes"):
+        if self.get("regional_probes") != "3":
             with self.db:
                 for host, city in HOSTS.items():
                     if host in VULTR:
@@ -151,14 +162,14 @@ class Store:
                                 city,
                                 c,
                                 dict(regions.REGIONS).get(r, r),
-                                "Google Cloud",
+                                probes.provider(host),
                                 "Ping target",
                                 "Infrastructure",
                                 host,
                             )
                         ]
                     )
-                self.set("regional_probes", "1")
+                self.set("regional_probes", "3")
         snapshot = SEED.with_name("provider_snapshot.json")
         if snapshot.exists() and self.get("bundled") != "2":
             self.sync(regions.parse(json.loads(snapshot.read_text(encoding="utf8"))))
@@ -286,7 +297,7 @@ class Store:
         with self.db:
             self.db.executemany(
                 "insert into mp values(?,?,?,?,?,?,?,?,?,?)",
-                (self.measurement(*row, method) for row in results),
+                (self.measurement(*row, method or ("ICMP" if row[1] in probes.ECHO else "TCP 443")) for row in results),
             )
 
     @staticmethod

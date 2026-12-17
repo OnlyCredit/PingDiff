@@ -39,3 +39,18 @@ class ReadTests(unittest.TestCase):
             connect.side_effect = [OSError(), None, None]
             self.assertTrue(all(v >= 0 for v in fw.tcp("test", 2)))
             self.assertEqual(connect.call_count, 3)
+
+    def test_dns_retry_and_alternate_ipv4(self):
+        import socket
+        answers = [(2,1,6,"",(f"192.0.2.{i}",443)) for i in range(1,4)]
+        with (
+            patch("socket.getaddrinfo", side_effect=[socket.gaierror(socket.EAI_AGAIN, "retry"), answers]),
+            patch("socket.socket") as sock,
+            patch("time.sleep"),
+        ):
+            connect = sock.return_value.__enter__.return_value.connect
+            connect.side_effect = [TimeoutError(), TimeoutError(), None, None]
+            values = fw.tcp("test", 3)
+            self.assertEqual(values[0], -1)
+            self.assertTrue(min(values[1:]) >= 0)
+            self.assertEqual(connect.call_args.args[0], answers[2][4])

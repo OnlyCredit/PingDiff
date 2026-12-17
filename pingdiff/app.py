@@ -1,5 +1,5 @@
-from .selector import Selector, COUNTRIES
-from . import windowing
+from .selector import Selector, COUNTRIES, GOLD
+from . import windowing, probes
 from . import attempts, updates, __version__
 import tkinter as tk
 from tkinter import (
@@ -209,6 +209,7 @@ class App:
         self.rules = None
         self.pending = []
         self.location_edits = {}
+        self.inflight = None
         self.undo_steps = []
         self.redo_steps = []
         self.draft_snapshot = {}
@@ -542,6 +543,7 @@ class App:
 
     def test_cities(self):
         from .pings import PingRun
+        from time import monotonic
 
         if self.ping_run:
             self.stop_ping()
@@ -569,8 +571,11 @@ class App:
                 batch = run.collect()
                 self.times.update(batch)
                 count = len(run.results)
-                if count == run.total:
-                    self.s.measure_many(run.results, "TCP 443")
+                expired = count < run.total and monotonic() >= run.deadline
+                if expired:
+                    run.stopped.set()
+                if count == run.total or expired:
+                    self.s.measure_many(run.results, None)
                 else:
                     if batch:
                         self.status.config(
@@ -589,6 +594,7 @@ class App:
                                     name = view.city[k][0]
                                     if name in batch:
                                         ms = batch[name]
+                                        view.tree.item(k, image=view.row_icon(k))
                                         view.tree.set(
                                             k,
                                             "ping",
@@ -608,7 +614,8 @@ class App:
                 self.picker.refresh()
             replies = sum(ms is not None for ms in self.times.values())
             self.status.config(
-                text=f"{replies} of {run.total} locations replied. In-game ping may differ."
+                text=(f"{replies} replies · {run.total-count} unfinished. Test again to retry." if expired else
+                      f"{replies} of {run.total} tests replied. No target = no provider test. Game ping may differ.")
             )
 
         try:
@@ -622,7 +629,7 @@ class App:
         if not self.rec:
             return "Live detection is off"
         if not self.rec.running or self.rec.error:
-            return "Live detection paused • check Connections"
+            return "Live paused • stop and restart Live"
         row = self.s.latest_game(self.live_start)
         if not row:
             return "Listening for cod.exe…"
@@ -687,6 +694,7 @@ class App:
         def resolve(*_):
             if target.get() in targets:
                 city.set(targets[target.get()][1])
+                method.set("ICMP" if targets[target.get()][0] in probes.ECHO else "TCP 443")
 
         target.trace_add("write", resolve)
         resolve()
@@ -695,6 +703,8 @@ class App:
             del self.next_target
             target.set(host)
             city.set(name)
+            if host in HOSTS and host != s.get("mpip"):
+                method.set("ICMP" if host in probes.ECHO else "TCP 443")
 
         def value():
             host = address(targets.get(target.get(), (target.get(),))[0])
@@ -717,7 +727,7 @@ class App:
                 try:
                     return [
                         x if x >= 0 else None
-                        for x in (fw.ping if kind == "ICMP" else fw.tcp)(host, count)
+                        for x in (fw.tcp if kind != "ICMP" else probes.echo if host in probes.ECHO else fw.ping)(host, count)
                     ], ""
                 except Exception:
                     logging.exception("Probe failed")
@@ -1535,8 +1545,16 @@ class App:
         self.watch_busy = True
 
         def worker():
-            result = game.running()
-            self.root.after(0, self.game_state, result)
+            try:
+                result = game.running()
+            except Exception:
+                logging.exception("Checking game status")
+                result = None
+            try:
+                self.root.after(0, self.game_state, result)
+            except (tk.TclError, RuntimeError):
+                # The app may have closed while Windows was listing processes.
+                self.watch_busy = False
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1691,7 +1709,7 @@ class App:
             self.root.clipboard_append(self.rule_error)
             self.status.config(text="Copied firewall diagnostic.")
 
-    def refresh_rules(self, deadline_ms=16000, completed=None):
+    def refresh_rules(self, deadline_ms=16000, completed=None, expected=None):
         import time, queue
 
         if self.checking:
@@ -1699,13 +1717,21 @@ class App:
         if self.writing or (self.busy and self.rules is not None):
             self.status.config(text="Retry after the current operation finishes.")
             return
+        initial_read = self.rules is None and not self.rule_error and not completed
         self.checking = True
         self.rule_error = None
         self.rules = None
         self.rule_message = "Reading firewall rules…"
         self.walltext.set("Reading…")
         if self.active == 7:
-            self.picker.sync()
+            if self.inflight:
+                self.fire_badge.config(text="●   Checking changes", fg=GOLD)
+                self.picker.update_footer(len(self.picker.filtered))
+            elif initial_read and not self.picker.known:
+                self.fire_badge.config(text="●   Checking firewall", fg=GOLD)
+                self.picker.update_footer(len(self.picker.filtered))
+            else:
+                self.picker.sync()
         elif self.active == 5:
             self.go(5)
         replies = queue.SimpleQueue()
@@ -1713,24 +1739,43 @@ class App:
 
         def read():
             try:
-                replies.put((fw.current(), None))
+                try:
+                    rows = fw.current()
+                except (ConnectionError, BlockingIOError, TimeoutError):
+                    if deadline - time.monotonic() < 2:
+                        raise
+                    time.sleep(.25)
+                    rows = fw.current()
+                # Normalize the read-back here so large rule sets don't stall Tk.
+                verified = expected is not None and fw.same_rules(rows, expected)
+                replies.put((rows, None, verified))
             except Exception as e:
                 logging.exception("Reading PingDiff firewall rules")
-                replies.put((None, e))
+                replies.put((None, e, False))
 
         def poll():
             try:
-                rows, error = replies.get_nowait()
+                rows, error, verified = replies.get_nowait()
             except queue.Empty:
                 if time.monotonic() < deadline:
-                    self.root.after(25, poll)
+                    self.root.after(12 if expected is not None else 25, poll)
                     return
-                rows, error = None, TimeoutError()
+                rows, error, verified = None, TimeoutError(), False
                 logging.warning("Firewall check deadline reached")
             self.checking = False
             self.rules = rows
+            if self.inflight:
+                # Reconcile both the submitted choices and any newer edits.
+                # Selector.sync removes only choices confirmed by Windows.
+                _, _, submitted = self.inflight
+                self.inflight = None
+                # Shared ranges can intentionally leave a city partially blocked.
+                # A verified plan is complete. Keep any newer edits separate.
+                if not verified:
+                    for key, want in submitted.items():
+                        self.location_edits.setdefault(key, want)
             if completed:
-                completed(rows)
+                completed(verified if expected is not None else rows)
             if error is not None:
                 self.rule_message, self.rule_error = fw.read_error(error, self.is_admin)
                 self.walltext.set("Unavailable")
@@ -1743,7 +1788,7 @@ class App:
                 self.picker.sync()
 
         threading.Thread(target=read, daemon=True).start()
-        self.root.after(25, poll)
+        self.root.after(12 if expected is not None else 25, poll)
 
     def wall(self):
         label(
@@ -1886,6 +1931,9 @@ class App:
             self.rule_message = "Applying firewall changes…"
             self.walltext.set("Unchecked")
             if locations:
+                self.inflight = (self.picker.path, self.picker.current.copy(), staged)
+                self.location_edits.clear()
+                self.draft_snapshot = {}
                 self.picker.sync()
             else:
                 self.go(5)
@@ -1907,22 +1955,10 @@ class App:
             def success(method):
                 self.writing = False
 
-                def verified(rows):
+                def verified(matches):
                     seconds = time.perf_counter() - started
 
-                    def signature(rules):
-                        return sorted(
-                            (
-                                r["name"].casefold(),
-                                r["program"].casefold(),
-                                r["action"],
-                                r["enabled"],
-                                tuple(sorted(map(fw.norm, r["ips"]))),
-                            )
-                            for r in rules
-                        )
-
-                    if rows is None or signature(rows) != signature(new):
+                    if not matches:
                         self.status.config(
                             text="Could not verify changes. Check Settings → Firewall before playing."
                         )
@@ -1933,7 +1969,7 @@ class App:
                     )
 
                 self.status.config(text="Verifying saved rules…")
-                self.refresh_rules(completed=verified)
+                self.refresh_rules(completed=verified, expected=new)
 
             self.job(
                 apply,
@@ -2082,7 +2118,7 @@ class App:
                 self.update_button.pack(side="right", padx=14, pady=8)
                 if manual:
                     self.status.config(
-                        text="Update available. Choose Update in the sidebar."
+                        text="Update available. Select the new version at the top."
                     )
             else:
                 self.update_button.pack_forget()
@@ -2236,6 +2272,9 @@ class App:
                 )
             )
             if location and Path(location).name.lower() == "cod.exe":
+                if self.inflight:
+                    self.status.config(text="Wait for verification before changing game installations.")
+                    return
                 if self.location_edits and location != path:
                     if not msg.askokcancel(
                         "Change game",
@@ -2332,6 +2371,9 @@ class App:
             )
 
     def close(self):
+        if self.inflight:
+            self.status.config(text="Wait for Windows to finish checking your changes.")
+            return
         if self.ping_run:
             self.stop_ping(closing=not self.rec)
         if self.busy:

@@ -14,6 +14,10 @@ with tempfile.TemporaryDirectory() as d:
     a.go(7)
     p = a.picker
     r.update()
+    p.mode.set("Testable")
+    assert "ua-kyiv" in p.visible_cities() and "br-rio" not in p.visible_cities()
+    p.clear_filters()
+    assert p.tree.set("br-rio","ping")=="No target"
     p.toggle("us-iowa")
     p.country_filter.set("Brazil")
     assert set(p.visible_cities()) == set(p.countries["BR"])

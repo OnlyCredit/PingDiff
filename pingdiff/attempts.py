@@ -2,17 +2,18 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import ipaddress, json, socket, statistics, logging
-from . import firewall as fw
+from . import firewall as fw, probes
 from .store import HOSTS
 
 
 def probe(host):
     try:
-        times = [v for v in fw.tcp(host, 3) if v >= 0]
+        test = probes.echo if host in probes.ECHO else fw.tcp
+        times = [v for v in test(host, 3) if v >= 0]
         return (
             (round(statistics.mean(times), 1), f"{len(times)}/3")
             if times
-            else (None, "No TCP reply")
+            else (None, "No reply")
         )
     except socket.gaierror:
         return None, "DNS error"
@@ -104,7 +105,7 @@ def describe(row, rows):
     lines = [
         f"{city}    •    {outcome}    •    {stamp}",
         f"COD latency   {ms(ping)}     /     Search ceiling   {ms(limit)}",
-        f"Provider TCP   {ms(d['ping'])}   ({d['response']})     /     {d['networks']} catalog ranges",
+        f"Provider ping   {ms(d['ping'])}   ({d['response']})     /     {d['networks']} catalog ranges",
         f"Website TCP replies    •    Activision Support {d['support']}    /    Microsoft {d['control']}",
     ]
     if d.get("rules_error"):
@@ -150,7 +151,7 @@ def describe(row, rows):
     )
     for label, get in [
         ("COD latency", lambda x: x[3]),
-        ("Provider TCP", lambda x: x[6]["ping"]),
+        ("Provider ping", lambda x: x[6]["ping"]),
     ]:
         groups = [
             [get(x) for x in same if x[1] == out and get(x) != None]

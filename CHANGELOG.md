@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.7.5]
+
+[Download PingDiff.exe for Windows x64](https://github.com/OnlyCredit/PingDiff/releases/download/windows-3.7.5/PingDiff.exe)
+
+- Compare 87 regional test targets across 121 locations. Choose **Testable** to hide locations without a test address.
+- Use **Keep only** to switch to a favorite. When one location is open, a tested alternative in the same region can appear below the list. Click it to stage a second choice.
+- Review changes faster and keep editing while Windows verifies the previous selection. New edits require another confirmation.
+- Fixed pending changes on shared address ranges and a hidden backup action when selecting a country with a single location.
+
+Ping tests estimate regional latency. They cannot confirm game server availability or lobby population. Apply changes between matches to avoid disconnecting.
+
+The Windows executable is unsigned and requests administrator access. The release includes a SHA-256 checksum.
+
 ## [3.6.1]
 
 [Download PingDiff.exe for Windows x64](https://github.com/OnlyCredit/PingDiff/releases/download/windows-3.6.1/PingDiff.exe)

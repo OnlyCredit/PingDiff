@@ -1,6 +1,7 @@
 """Offline orthographic globe. Natural Earth public-domain 1:110m land outlines."""
 
 import json
+from time import monotonic
 import tkinter as tk
 from pathlib import Path
 from math import radians, sin, cos, hypot
@@ -25,6 +26,25 @@ def geography():
         for lines, color in [(grid, "#20354c"), (land, "#517793")]
         for line in lines
     ]
+
+
+@lru_cache(maxsize=1)
+def overview():
+    # At overview scale keep coastline vertices about one pixel apart.
+    paths = []
+    for color, line in geography():
+        if len(line) < 3:
+            paths.append((color,line))
+            continue
+        points = [line[0]]
+        a,b,c = line[0]
+        for x,y,z in line[1:-1]:
+            if (x-a)**2+(y-b)**2+(z-c)**2 > .000036:
+                points.append((x,y,z))
+                a,b,c = x,y,z
+        points.append(line[-1])
+        paths.append((color,points))
+    return paths
 
 
 @lru_cache(maxsize=1)
@@ -65,6 +85,7 @@ class Globe(tk.Canvas):
 
     def start_spin(self):
         self.stop_spin()
+        self.last_frame = monotonic()
         self.spin_job = self.after(350, self.rotate)
 
     def rotate(self):
@@ -73,9 +94,13 @@ class Globe(tk.Canvas):
             return
         # Don't redraw a decorative animation behind a game or dialog.
         if self.focus_displayof() is None or self.grab_current() is not None:
-            self.spin_job = self.after(400, self.rotate)
+            self.last_frame = monotonic()
+            self.spin_job = self.after(1200, self.rotate)
             return
-        self.lon = (self.lon + 0.35 / self.zoom + 180) % 360 - 180
+        now = monotonic()
+        elapsed = min(.09, now-self.last_frame)
+        self.last_frame = now
+        self.lon = (self.lon + elapsed*5.8 / self.zoom + 180) % 360 - 180
         self.draw()
         self.spin_job = self.after(60, self.rotate)
 
@@ -154,6 +179,29 @@ class Globe(tk.Canvas):
             return
         self.p.tree.focus(k)
         self.p.tree.see(k)
+
+    def fly_to(self, k):
+        self.stop_spin()
+        if k not in PLACES or not self.winfo_ismapped():
+            return self.center(k)
+        lat, lon = self.lat, self.lon
+        target_lat, target_lon = PLACES[k]
+        dx = (target_lon-lon+180)%360-180
+        dy = target_lat-lat
+        duration = min(.42, .16 + hypot(dx,dy)*.0016)
+        started = monotonic()
+        self.selected = k
+
+        def frame():
+            self.spin_job = None
+            progress = (monotonic()-started)/duration
+            if progress >= 1 or self.focus_displayof() is None:
+                return self.center(k)
+            ease = progress*progress*(3-2*progress)
+            self.lat, self.lon = lat+dy*ease, lon+dx*ease
+            self.draw()
+            self.spin_job = self.after(25, frame)
+        frame()
 
     def center(self, k):
         self.stop_spin()
@@ -255,7 +303,7 @@ class Globe(tk.Canvas):
                 counts[color] = n + 1
 
             rc, rs, ra, rb = r * cb, r * sb, r * ca, r * sa
-            for color, line in geography():
+            for color, line in (overview() if r <= 215 else geography()):
                 path = []
                 for x, y, z in line:
                     depth = x * sb + z * cb

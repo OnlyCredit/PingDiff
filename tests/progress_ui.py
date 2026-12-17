@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as profile:
         gate.wait(5)
         return [30, 30, 30]
 
-    with patch.object(fw, "tcp", side_effect=probe):
+    with patch("pingdiff.probes.echo", side_effect=probe), patch.object(fw, "tcp", side_effect=probe):
         p.ping_button.invoke()
         wait_for(lambda: p.tree.set("us-iowa", "ping") == "12.0 ms")
         assert a.busy
@@ -50,6 +50,15 @@ with tempfile.TemporaryDirectory() as profile:
         p.ping_button.invoke()
         wait_for(lambda: not a.busy)
         assert len(a.s.rows("select * from mp")) == len(HOSTS)
+    with patch("pingdiff.pings.PingRun.start",return_value=None):
+        p.ping_button.invoke()
+        run=a.ping_run
+        run.ready.put(("Iowa","compute.us-central1.rep.googleapis.com",[23,21,22],""))
+        run.deadline=0
+        wait_for(lambda: not a.busy)
+        assert run.stopped.is_set() and a.times=={"Iowa":22}
+        assert "unfinished" in a.status.cget("text")
+        assert len(a.s.rows("select * from mp"))==len(HOSTS)+1
     a.rec = SimpleNamespace(running=True, error="", stop=lambda: None)
     a.update_live_controls()
     a.stop_live()

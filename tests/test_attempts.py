@@ -14,7 +14,8 @@ class Attempts(unittest.TestCase):
         self.assertEqual((d['matched'],d['blocked'],d['allowed'],d['blocked_ranges']),(1,2,1,1))
         self.assertEqual(self.check(path="another.exe")['matched'],0)
     def test_no_target(self):
-        d=self.check("Bogota",'')
+        self.assertEqual(self.check("Bogota")["ping"],111)
+        d=self.check("Rio de Janeiro",'')
         self.assertIsNone(d['ping'])
         self.assertIsNone(d['matched'])
     def test_persistence(self):
